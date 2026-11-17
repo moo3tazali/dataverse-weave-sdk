@@ -1,0 +1,25 @@
+import { fail } from '../errors.js';
+import type { SchemaIr } from '../ir/schema.js';
+import { crossValidate } from '../csdl/cross.js';
+import { parseCsdl } from '../csdl/parse.js';
+import { compareCodeUnits } from '../util/json.js';
+import { normalizeOperations, parseSelection } from './normalize.js';
+
+/** Attaches the operation selection and its normalized operations to an entity IR. Pure; validated again by `buildDesiredState`. */
+export function withOperations(ir: SchemaIr, entries: readonly string[] | undefined, operations: SchemaIr['operations']): SchemaIr {
+  if (entries === undefined) return ir;
+  return { ...ir, selection: { ...ir.selection, operations: [...entries].sort(compareCodeUnits) }, operations: operations ?? [] };
+}
+
+/** Live path: parse the CSDL, check it against the already-normalized metadata, then normalize the selected operations. */
+export function operationsFromCsdl(ir: SchemaIr, entries: readonly string[], csdlText: string): SchemaIr {
+  const model = parseCsdl(csdlText);
+  crossValidate(model, ir);
+  const selections = entries.map(parseSelection);
+  return withOperations(ir, entries, normalizeOperations(model, selections, new Set(ir.entities.map((entity) => entity.logicalName))));
+}
+
+export function requireCsdlSource(getCsdlText: (() => Promise<string>) | undefined): () => Promise<string> {
+  if (getCsdlText === undefined) throw fail('configuration', 'CODEGEN_CONNECTION_MISSING', 'Selecting operations needs a metadata source that can retrieve the CSDL document.');
+  return getCsdlText;
+}

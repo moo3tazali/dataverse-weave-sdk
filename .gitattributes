@@ -1,0 +1,2 @@
+# Preserve fixtures, logs and source bytes exactly; do not normalize line endings.
+* -text

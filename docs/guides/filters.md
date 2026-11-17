@@ -1,0 +1,164 @@
+# Filters
+
+`where` takes a callback that receives a filter builder, `f`, and returns a predicate. The builder offers comparison, text, null, membership, range, column-to-column, collection and Dataverse-function conditions, and combines them with `and`, `or` and `not`. Every operand is checked against the column it is compared with, so most wrong filters are compile errors instead of empty result sets at runtime. This page assumes the [query builder](query-dsl.md).
+
+## What to use, and why
+
+Use the builder, not a string. A filter written as text has to escape quotes, format dates, and keep a decimal as text; the builder does all of that, and it carries the type of each column through to the operand. An exact decimal column takes `money('100.00')`, not `100.00`. A DateOnly column takes `dateOnly(...)`, a UserLocal datetime takes `instant(...)`, a lookup compares by an identifier and a choice by a generated value. A JavaScript number where money belongs is rejected at compile time because a binary floating-point number cannot promise the value you meant.
+
+## Common conditions
+
+`eq`, `ne`, `gt`, `ge`, `lt`, `le` compare a column with an operand. `contains`, `startsWith` and `endsWith` apply to text columns. `isNull` and `isNotNull` test for null. `in`, `notIn` and `between` take lists and ranges. `and`, `or` and `not` combine predicates.
+
+<!-- snippet: examples/reads/filters.ts#where-basic -->
+```ts
+import { dateOnly, guid, instant, money, type DataverseClient } from 'dataverse-weave';
+import { Account, AccountIndustry, AccountNewTags, AccountState, type Schema } from '../../dataverse.generated/index.js';
+export async function activeAccountsInIndustry(client: DataverseClient<Schema>) {
+  return client.entity(Account).query((q) =>
+    q.select('name', 'industrycode').where((f) =>
+      f.and(
+        f.eq('statecode', AccountState.Active),
+        f.eq('industrycode', AccountIndustry.Accounting),
+        f.or(f.contains('name', 'Example'), f.startsWith('accountnumber', 'EX-')),
+        f.not(f.isNull('revenue')),
+      )));
+}
+```
+
+## Typed operands
+
+`between` takes a low and a high operand, `in` and `notIn` a non-empty list. The operand type must match the column, so a lookup compares against `guid<'contact'>(...)`, not a plain string.
+
+<!-- snippet: examples/reads/filters.ts#where-typed-values -->
+```ts
+export async function typedOperands(client: DataverseClient<Schema>) {
+  return client.entity(Account).query((q) =>
+    q.select('name').where((f) =>
+      f.and(
+        f.between('revenue', money('1000.00'), money('9000.50')), // exact decimal text, not a number
+        f.gt('newFoundeddate', dateOnly('2020-01-01')), // a DateOnly column takes dateOnly()
+        f.lt('createdon', instant('2026-10-01T00:00:00Z')), // a UserLocal column takes instant()
+        f.eq('primarycontactid', guid<'contact'>('00000000-0000-0000-0000-000000000002')), // a lookup compares by identifier
+        f.in('statecode', [AccountState.Active, AccountState.Inactive]), // lists must be non-empty
+      )));
+}
+```
+
+Filtering by a datetime with the TimeZoneIndependent behavior is not validated against a live environment in this release, because the wire format of that behavior differs from the others. Read such a column back as a `WallClockString`, and check the filter against your own data before relying on it. See [dates and time](dates-and-time.md).
+
+## The primary key
+
+The primary key is an ordinary filterable field, and it is filtered by its field key. For Account that key is `accountid`, so `f.eq('accountid', accountId)` and `f.in('accountid', [...])` both work. The row alias `id` that every read returns is not a filter key: it names no field, so a filter on `id` is rejected. Filter on the key field.
+
+## Columns and collections
+
+`f.column(key)` compares one field, named by its property key, with another field of the same row. The key can differ from the column's logical name; the request always carries the logical name. `f.any(relationship, ...)` and `f.all(relationship, ...)` test related records through a collection-valued relationship.
+
+<!-- snippet: examples/reads/filters.ts#where-columns-and-collections -->
+```ts
+export async function relatedConditions(client: DataverseClient<Schema>) {
+  return client.entity(Account).query((q) =>
+    q.select('name').where((f) =>
+      f.and(
+        f.gt('revenue', f.column('creditlimit')), // compares two columns of the same row
+        f.any('contact_customer_accounts', (c) => c.contains('fullname', 'Example')), // some related contact matches
+      )));
+}
+```
+
+## Dataverse query functions
+
+Dataverse defines functions such as `LastXDays` and `ContainValues` that have no ordinary operator form. They are exposed through `f.dataverse(...)`, using the `DataverseQueryFunctions` catalog from `dataverse-weave/query`. The function name, the field and the value are checked together, so a function that needs a number will not accept text.
+
+<!-- snippet: examples/reads/filters.ts#where-dataverse-functions -->
+```ts
+import { DataverseQueryFunctions } from 'dataverse-weave/query';
+export async function recentlyCreated(client: DataverseClient<Schema>) {
+  return client.entity(Account).query((q) =>
+    q.select('name').where((f) =>
+      f.dataverse(DataverseQueryFunctions.LastXDays, { field: 'createdon', value: 7 })));
+}
+```
+
+A multi-select choice has no `eq`, `ne` or `in`. Dataverse reads it through dedicated functions, and the filter builder follows that rather than inventing an equivalent.
+
+<!-- snippet: examples/reads/filters.ts#where-multichoice -->
+```ts
+export async function taggedAccounts(client: DataverseClient<Schema>) {
+  // A multi-select choice has no eq/ne/in: Dataverse exposes it through dedicated query functions.
+  return client.entity(Account).query((q) =>
+    q.select('name', 'newTags').where((f) =>
+      f.dataverse(DataverseQueryFunctions.ContainValues, { field: 'newTags', value: [AccountNewTags.Red, AccountNewTags.Blue] })));
+}
+```
+
+## Parameter aliases
+
+A parameter alias moves a value out of the filter text and sends it as a typed query parameter. It is useful when the same value appears more than once, or when you want the value kept apart from the filter structure.
+
+<!-- snippet: examples/reads/filters.ts#where-alias -->
+```ts
+export async function aboveThreshold(client: DataverseClient<Schema>) {
+  return client.entity(Account).query((q) => {
+    const minimum = q.parameterAlias('@minimum', money('50000')); // sent as a typed query parameter, not spliced into the filter
+    return q.select('name', 'revenue').where((f) => f.ge('revenue', minimum));
+  });
+}
+```
+
+## What the compiler rejects
+
+The type system catches a number for money, a choice from another domain, `contains` on a non-text column, and a column that does not exist. Each of these lines is meant to fail compilation, so the examples carry an expected-error marker with a comment saying why.
+
+<!-- snippet: examples/reads/filters.ts#where-rejected-by-types -->
+```ts
+export function rejectedByTheCompiler(client: DataverseClient<Schema>) {
+  const accounts = client.entity(Account);
+  // @ts-expect-error Money is exact text: a JavaScript number is not a valid operand.
+  void accounts.query((q) => q.where((f) => f.eq('revenue', 1250.25)));
+  // @ts-expect-error A choice from another domain is not a valid operand for industrycode.
+  void accounts.query((q) => q.where((f) => f.eq('industrycode', AccountState.Active)));
+  // @ts-expect-error contains() applies to text columns only.
+  void accounts.query((q) => q.where((f) => f.contains('revenue', '1')));
+  // @ts-expect-error A column that is not part of the entity is not a field key.
+  void accounts.query((q) => q.where((f) => f.eq('nonexistent', 'x')));
+}
+```
+
+A query may submit at most 500 conditions, counted on the final filter of the whole query (the root filter plus every expansion's filter, at any depth): each comparison, null test, string function and Dataverse function is one condition, `and`, `or` and `not` add none, an `in` list is one, and a `any`/`all` collection test counts itself and its child conditions. The 501st fails with `FILTER_TOO_MANY_CONDITIONS` before any token is requested. Predicates you built and then discarded do not count, though a builder that creates more than 1,000 predicates in total fails with `FILTER_TOO_COMPLEX`.
+
+## Failure and recovery
+
+A filter can be refused before anything is sent (`kind: 'query'`, `outcome: 'not-submitted'`), and then the right reaction is to change the filter, not to repeat it. Typical causes are an `in` list over 2,000 values (`FILTER_LIST_TOO_LONG`) or a URL longer than the direct limit (`QUERY_URL_TOO_LONG`). An empty `in` list does not compile, because the type requires at least one value. The SDK does not rewrite an oversized filter, because splitting it into several requests changes counts, ordering and `top`. Choosing how to split is your decision. The example below splits a large list into chunks of 200.
+
+<!-- snippet: examples/reads/filters.ts#failure-recovery -->
+```ts
+import { isDataverseError } from 'dataverse-weave';
+export function filterNeverLeftTheProcess(error: unknown): boolean {
+  // kind "query" with outcome "not-submitted": the SDK rejected the filter before sending anything. Fix or partition it; do not retry it unchanged.
+  return isDataverseError(error, 'query') && error.details.outcome === 'not-submitted';
+}
+export async function accountsByExternalRefs(client: DataverseClient<Schema>, refs: readonly string[]) {
+  const names: (string | null)[] = [];
+  // One IN list per request (a list holds at most 2,000 values). The SDK never splits a filter for you because that would change counts, ordering and top.
+  for (let start = 0; start < refs.length; start += 200) {
+    const [first, ...rest] = refs.slice(start, start + 200);
+    if (first === undefined) break; // an empty IN list is rejected; it must never become "no filter" or "match nothing"
+    const rows = client.entity(Account).iterate((q) =>
+      q.select('name').where((f) => f.in('newExternalref', [first, ...rest])), { maxItems: 1_000 });
+    for await (const row of rows) names.push(row.name);
+  }
+  return names;
+}
+```
+
+Two notes on the example. First, an empty chunk is skipped explicitly, since an empty `in` list must not turn into "no filter" or "match nothing" without you choosing which. Second, the chunks are separate queries, so the results are concatenated in chunk order and no single ordering applies across them. If you need a global order or a total count, merge and sort on your side.
+
+If the problem is only that the generated URL is long, the opt-in [long query fallback](long-query-fallback.md) can send an oversized read inside a batch.
+
+A filter that was accepted and answered but returned no rows is not a failure. An empty page means no row matched. To find rows where a column has no value, use `isNull`; a comparison operator is not a test for null.
+
+## Platform references
+
+Microsoft Learn documents the operators and functions these filters produce: [filter rows](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/query/filter-rows) and [query functions](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/reference/queryfunctions).

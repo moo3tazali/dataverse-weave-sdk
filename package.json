@@ -1,0 +1,40 @@
+{
+  "name": "dataverse-weave-sdk-workspace",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/runtime",
+    "packages/codegen"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs && node scripts/build-codegen.mjs",
+    "build:runtime": "node scripts/build.mjs",
+    "build:codegen": "node scripts/build-codegen.mjs",
+    "typecheck": "node node_modules/typescript/bin/tsc -p tsconfig.json --noEmit --pretty false && node node_modules/typescript/bin/tsc -p tsconfig.xrm.json --noEmit --pretty false && node node_modules/typescript/bin/tsc -p tsconfig.codegen.json --pretty false",
+    "typecheck:codegen": "node node_modules/typescript/bin/tsc -p tsconfig.codegen.json --pretty false",
+    "api:extract": "node scripts/api-extractor.mjs",
+    "api:check": "node scripts/api-extractor.mjs --check",
+    "test": "vitest run packages/codegen/test probes/p8/hardening.test.ts probes/p8/security-token-redaction.test.ts probes/transport/bounded.test.ts probes/transport/local-http.test.ts",
+    "docs:api": "typedoc",
+    "changeset": "changeset"
+  },
+  "devDependencies": {
+    "@changesets/cli": "3.0.3",
+    "@microsoft/api-extractor": "7.59.3",
+    "@types/node": "26.6.4",
+    "@types/xrm": "9.0.97",
+    "esbuild": "0.28.2",
+    "typedoc": "0.28.20",
+    "typescript": "5.8.3",
+    "vite": "8.3.6",
+    "vitest": "5.0.3"
+  },
+  "overrides": {
+    "@microsoft/api-extractor": {
+      "minimatch": "11.0.4"
+    }
+  },
+  "engines": {
+    "node": ">=22.14"
+  }
+}

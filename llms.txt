@@ -1,0 +1,89 @@
+# dataverse-weave
+
+> A typed, tree-shakeable TypeScript client for the Microsoft Dataverse Web API with exact numerics, unknown-outcome-aware writes, batch, FetchXML, Search, SQL, saved views, operations, email, and a typed model-driven form (XRM) layer. Prerelease candidate, not yet published to npm. This file only points at the canonical guides; the guides are the source of truth.
+
+Entry points (import only these): dataverse-weave, dataverse-weave/node, dataverse-weave/query, dataverse-weave/batch, dataverse-weave/fetchxml, dataverse-weave/operations, dataverse-weave/testing, dataverse-weave/xrm, dataverse-weave/testing/xrm. Public declarations: api/*.api.md.
+
+## Orientation
+
+- [Agent context](docs/agent-context.md): contracts agents most often get wrong, with links
+- [Documentation index](docs/index.md): the full guide list
+
+## Start here
+
+- [Installation](docs/getting-started/installation.md)
+- [Quickstart](docs/getting-started/quickstart.md)
+- [Authentication](docs/guides/authentication.md)
+- [Generated client](docs/guides/generated-client.md)
+- [Codegen](docs/guides/codegen.md): `dvwe` commands, naming rules, `connection.fromEnv`
+- [Schema drift](docs/guides/schema-drift.md)
+
+## Hosts
+
+- [Node.js](docs/hosts/node.md)
+- [Browser and Vite](docs/hosts/browser-vite.md)
+- [NestJS](docs/hosts/nestjs.md)
+- [XRM host guide](docs/xrm/host-guide.md)
+
+## Reading data
+
+- [Reading data](docs/guides/reading-data.md)
+- [The query builder](docs/guides/query-dsl.md)
+- [Filters](docs/guides/filters.md)
+- [Expanding related records](docs/guides/expands.md)
+- [Paging and counts](docs/guides/paging.md)
+- [Aggregates](docs/guides/aggregates.md)
+- [Relevance Search](docs/guides/search.md)
+- [SQL](docs/guides/sql.md)
+- [Saved views](docs/guides/views.md)
+- [Long query fallback](docs/guides/long-query-fallback.md)
+- [FetchXML](docs/guides/fetchxml.md)
+
+## Writing data
+
+- [Writing data: create, update and delete](docs/guides/writing-data.md)
+- [Alternate keys and upsert](docs/guides/alternate-keys.md)
+- [Concurrency and ETags](docs/guides/concurrency-etags.md)
+- [Duplicate detection](docs/guides/duplicate-detection.md)
+- [Relationships](docs/guides/relationships.md)
+- [Lookups and choices](docs/guides/lookups-and-choices.md)
+- [Batch, bulk and atomic changesets](docs/guides/batch.md)
+- [Files and images](docs/guides/files-and-images.md)
+- [Actions, functions and custom APIs](docs/guides/operations.md)
+- [Activities and email](docs/guides/activities-and-email.md)
+- [Rollup columns](docs/guides/rollups.md)
+
+## Correctness and operations
+
+- [Errors and outcomes](docs/guides/errors.md)
+- [Retry](docs/guides/retry.md)
+- [Cancellation and timeouts](docs/guides/cancellation.md)
+- [Exact numerics: decimal, money and int64](docs/guides/exact-numerics.md)
+- [Dates and time](docs/guides/dates-and-time.md)
+- [Security and token handling](docs/guides/security.md)
+- [Performance and bundles](docs/guides/performance-and-bundles.md)
+- [Testing](docs/guides/testing.md)
+
+## Model-driven forms (XRM)
+
+- [Typed forms](docs/xrm/forms.md)
+- [Form and field events](docs/xrm/events.md)
+- [Fields, controls, tabs and sections](docs/xrm/fields-controls.md)
+- [Quick views and subgrids](docs/xrm/quick-views-and-subgrids.md)
+- [Navigation and dialogs](docs/xrm/navigation.md)
+- [App, utility, device and execution](docs/xrm/app-utility-device-execution.md)
+- [FormXML](docs/xrm/formxml.md)
+
+## Help
+
+- [Migration from a hand-written Dataverse layer](docs/guides/migration.md)
+- [FAQ](docs/guides/faq.md)
+- [Troubleshooting](docs/guides/troubleshooting.md)
+
+## Project
+
+- [Public API and reference](docs/project/public-api.md): API reports and generated reference
+- [Versioning and deprecation](docs/project/versioning-and-deprecation.md): SemVer scope and deprecation windows
+- [Release process](docs/project/release-process.md)
+- [Security and dependency admission](docs/project/security-admission.md): Gitleaks, npm audit and OSV classification (`PASS`/`FAIL`/`NOT-CLEARED`/`NOT-VERIFIED`), exceptions, what is not proven
+- [Contributing](docs/project/contributing.md)

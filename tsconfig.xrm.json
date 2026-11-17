@@ -1,0 +1,26 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "exactOptionalPropertyTypes": true,
+    "noUncheckedIndexedAccess": true,
+    "skipLibCheck": false,
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "outDir": "packages/runtime/dist",
+    "rootDir": "packages/runtime/src",
+    "types": [
+      "xrm"
+    ],
+    "lib": [
+      "ES2022",
+      "DOM"
+    ]
+  },
+  "files": [
+    "packages/runtime/src/xrm.ts",
+    "packages/runtime/src/testing-xrm.ts"
+  ]
+}

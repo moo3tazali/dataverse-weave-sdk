@@ -1,0 +1,142 @@
+{
+  "name": "dataverse-weave",
+  "version": "0.1.0-beta.1",
+  "type": "module",
+  "sideEffects": [
+    "./dist/node-browser.js"
+  ],
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/cjs/index.js"
+      }
+    },
+    "./node": {
+      "browser": {
+        "types": "./dist/node-browser.d.ts",
+        "default": "./dist/node-browser.js"
+      },
+      "import": {
+        "types": "./dist/node.d.ts",
+        "default": "./dist/node.js"
+      },
+      "require": {
+        "types": "./dist/node.d.cts",
+        "default": "./dist/cjs/node.js"
+      }
+    },
+    "./testing": {
+      "import": {
+        "types": "./dist/testing.d.ts",
+        "default": "./dist/testing.js"
+      },
+      "require": {
+        "types": "./dist/testing.d.cts",
+        "default": "./dist/cjs/testing.js"
+      }
+    },
+    "./query": {
+      "import": {
+        "types": "./dist/query.d.ts",
+        "default": "./dist/query.js"
+      },
+      "require": {
+        "types": "./dist/query.d.cts",
+        "default": "./dist/cjs/query.js"
+      }
+    },
+    "./batch": {
+      "import": {
+        "types": "./dist/batch.d.ts",
+        "default": "./dist/batch.js"
+      },
+      "require": {
+        "types": "./dist/batch.d.cts",
+        "default": "./dist/cjs/batch.js"
+      }
+    },
+    "./fetchxml": {
+      "import": {
+        "types": "./dist/fetchxml.d.ts",
+        "default": "./dist/fetchxml.js"
+      },
+      "require": {
+        "types": "./dist/fetchxml.d.cts",
+        "default": "./dist/cjs/fetchxml.js"
+      }
+    },
+    "./operations": {
+      "import": {
+        "types": "./dist/operations.d.ts",
+        "default": "./dist/operations.js"
+      },
+      "require": {
+        "types": "./dist/operations.d.cts",
+        "default": "./dist/cjs/operations.js"
+      }
+    },
+    "./xrm": {
+      "import": {
+        "types": "./dist/xrm.d.ts",
+        "default": "./dist/xrm.js"
+      },
+      "require": {
+        "types": "./dist/xrm.d.cts",
+        "default": "./dist/cjs/xrm.js"
+      }
+    },
+    "./testing/xrm": {
+      "import": {
+        "types": "./dist/testing-xrm.d.ts",
+        "default": "./dist/testing-xrm.js"
+      },
+      "require": {
+        "types": "./dist/testing-xrm.d.cts",
+        "default": "./dist/cjs/testing-xrm.js"
+      }
+    }
+  },
+  "scripts": {
+    "build": "node ../../scripts/build.mjs"
+  },
+  "peerDependencies": {
+    "@types/xrm": "^9.0.97"
+  },
+  "peerDependenciesMeta": {
+    "@types/xrm": {
+      "optional": true
+    }
+  },
+  "dependencies": {
+    "lossless-json": "4.3.1"
+  },
+  "license": "Apache-2.0",
+  "description": "Typed, tree-shakeable client for the Microsoft Dataverse Web API, batch, FetchXML, operations and model-driven form (XRM) helpers",
+  "keywords": [
+    "dataverse",
+    "dynamics-365",
+    "power-apps",
+    "power-platform",
+    "odata",
+    "xrm",
+    "typescript"
+  ],
+  "engines": {
+    "node": ">=22.14"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
+}

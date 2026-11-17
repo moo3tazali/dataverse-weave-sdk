@@ -1,0 +1,25 @@
+{
+  "$schema": "https://typedoc.org/schema.json",
+  "name": "dataverse-weave API reference",
+  "tsconfig": "tsconfig.typedoc.json",
+  "entryPointStrategy": "resolve",
+  "entryPoints": [
+    "packages/runtime/dist/index.d.ts",
+    "packages/runtime/dist/node.d.ts",
+    "packages/runtime/dist/testing.d.ts",
+    "packages/runtime/dist/query.d.ts",
+    "packages/runtime/dist/batch.d.ts",
+    "packages/runtime/dist/fetchxml.d.ts",
+    "packages/runtime/dist/operations.d.ts",
+    "packages/runtime/dist/xrm.d.ts",
+    "packages/runtime/dist/testing-xrm.d.ts"
+  ],
+  "out": "reports/p8/typedoc",
+  "readme": "none",
+  "excludePrivate": true,
+  "excludeInternal": true,
+  "validation": { "notExported": true, "invalidLink": true, "notDocumented": false },
+  "treatValidationWarningsAsErrors": false,
+  "githubPages": false,
+  "hideGenerator": true
+}

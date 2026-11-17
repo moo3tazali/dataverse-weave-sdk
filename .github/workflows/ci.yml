@@ -1,0 +1,529 @@
+# Standalone public repository CI for dataverse-weave-sdk (root-promoted layout).
+# Read-only permissions, no stored secrets, no npm publish, no GitHub Release/tag automation.
+# Pull requests from forks run without secrets or write credentials.
+# NOTE: Passing hosted CI checks is NOT full release certification; pinned Gitleaks/OSV admission,
+# packed-consumer bundler/Nest/Vite/XRM suites, bundle budgets, 4-version TypeScript compiler matrix,
+# canonical Windows compiler performance, and live Dataverse/XRM validation remain separate gates.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Standalone SDK Verify (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22.14.0', '24']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies without lifecycle scripts
+        run: npm ci --ignore-scripts
+
+      - name: Build runtime package
+        run: npm run build:runtime
+
+      - name: Build codegen package
+        run: npm run build:codegen
+
+      - name: Typecheck runtime, XRM, and codegen
+        run: npm run typecheck
+
+      - name: Verify reviewed API contracts (all 9 entrypoints)
+        run: npm run api:check
+
+      - name: Run standalone public test suite
+        run: npm test
+
+      - name: Pack runtime and codegen tarballs
+        shell: bash
+        run: |
+          set -euo pipefail
+          PACK_DIR="$RUNNER_TEMP/pack"
+          rm -rf "$PACK_DIR"
+          mkdir -p "$PACK_DIR"
+          npm pack --workspace=packages/runtime --pack-destination "$PACK_DIR"
+          npm pack --workspace=packages/codegen --pack-destination "$PACK_DIR"
+          ls -la "$PACK_DIR"
+
+      - name: Inspect packed tarballs and verify entrypoints
+        shell: bash
+        run: |
+          set -euo pipefail
+          PACK_DIR="$RUNNER_TEMP/pack"
+          node - "$PACK_DIR" <<'JS'
+          const { execFileSync } = require('node:child_process');
+          const { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } = require('node:fs');
+          const os = require('node:os');
+          const path = require('node:path');
+
+          const packDir = process.argv[2];
+          const tgzFiles = readdirSync(packDir).filter((f) => f.endsWith('.tgz')).sort();
+          if (tgzFiles.length !== 2) {
+            throw new Error(`Expected 2 packed tarballs, found ${tgzFiles.length}: ${tgzFiles.join(', ')}`);
+          }
+
+          const allowedTop = /^(?:package\.json|README\.md|LICENSE|CHANGELOG\.md|dist\/.+)$/;
+          const forbidden = [
+            [/\.map$/, 'source map'],
+            [/(?:^|\/)(?:src|test|tests|probes|docs|scripts|reports|api)\//, 'internal directory'],
+            [/\.tsbuildinfo$/, 'tsbuildinfo'],
+            [/(?:^|\/)\.(?:env|npmrc|git|github)/, 'dotfile'],
+            [/\.(?:tgz|log|pem|key)$/, 'archive or key'],
+            [/(?:^|\/)tsconfig[^/]*\.json$/, 'tsconfig'],
+          ];
+
+          const tmp = mkdtempSync(path.join(os.tmpdir(), 'dw-tarball-inspect-'));
+          try {
+            const seenNames = new Set();
+            for (const file of tgzFiles) {
+              const tgzPath = path.join(packDir, file);
+              const extractDir = path.join(tmp, file.replace(/\.tgz$/, ''));
+              require('node:fs').mkdirSync(extractDir, { recursive: true });
+              execFileSync('tar', ['-xzf', tgzPath, '-C', extractDir], { stdio: 'pipe' });
+
+              const pkgRoot = path.join(extractDir, 'package');
+              const files = [];
+              const walk = (dir) => {
+                for (const entry of readdirSync(dir, { withFileTypes: true })) {
+                  const full = path.join(dir, entry.name);
+                  if (entry.isDirectory()) walk(full);
+                  else if (entry.isFile()) {
+                    const rel = path.relative(pkgRoot, full).split(path.sep).join('/');
+                    files.push(rel);
+                  }
+                }
+              };
+              walk(pkgRoot);
+              if (files.length === 0) throw new Error(`${file}: empty tarball`);
+
+              for (const rel of files) {
+                if (!allowedTop.test(rel)) throw new Error(`${file}: unexpected file ${rel}`);
+                for (const [re, reason] of forbidden) {
+                  if (re.test(rel)) throw new Error(`${file}: forbidden ${reason} (${rel})`);
+                }
+                if (/\.c?tsx?$/.test(rel) && !/\.d\.c?ts$/.test(rel)) {
+                  throw new Error(`${file}: raw TypeScript source shipped (${rel})`);
+                }
+              }
+
+              const pkg = JSON.parse(readFileSync(path.join(pkgRoot, 'package.json'), 'utf8'));
+              seenNames.add(pkg.name);
+              if (pkg.license !== 'Apache-2.0') throw new Error(`${file}: unexpected license ${pkg.license}`);
+              if (pkg.engines?.node !== '>=22.14') throw new Error(`${file}: unexpected engines.node ${pkg.engines?.node}`);
+              if (pkg.devDependencies) throw new Error(`${file}: devDependencies must not be shipped`);
+              if (pkg.scripts && Object.keys(pkg.scripts).some((s) => /^(?:pre|post)?(?:install|prepare|publish)/.test(s))) {
+                throw new Error(`${file}: lifecycle install/publish scripts must not exist`);
+              }
+
+              const targets = new Set();
+              const collect = (v) => {
+                if (typeof v === 'string') targets.add(v);
+                else if (v && typeof v === 'object') Object.values(v).forEach(collect);
+              };
+              collect(pkg.exports);
+              collect(pkg.bin);
+              for (const target of targets) {
+                const relTarget = target.replace(/^\.\//, '');
+                if (!files.includes(relTarget) || statSync(path.join(pkgRoot, relTarget)).size < 0) {
+                  throw new Error(`${file}: declared target ${target} missing from tarball`);
+                }
+              }
+              console.log(`PASS ${pkg.name}@${pkg.version}: ${files.length} files, ${targets.size} declared targets verified`);
+            }
+
+            if (!seenNames.has('dataverse-weave') || !seenNames.has('dataverse-weave-codegen')) {
+              throw new Error(`Missing expected package names in tarballs: ${[...seenNames].join(', ')}`);
+            }
+          } finally {
+            rmSync(tmp, { recursive: true, force: true });
+          }
+          JS
+
+      - name: Consumer smoke check and dvwe CLI verification
+        shell: bash
+        run: |
+          set -euo pipefail
+          PACK_DIR="$RUNNER_TEMP/pack"
+          RT="$(ls "$PACK_DIR"/dataverse-weave-[0-9]*.tgz)"
+          CG="$(ls "$PACK_DIR"/dataverse-weave-codegen-*.tgz)"
+          test -f "$RT"
+          test -f "$CG"
+
+          CONSUMER="$RUNNER_TEMP/dvwe-consumer"
+          rm -rf "$CONSUMER"
+          mkdir -p "$CONSUMER"
+          cd "$CONSUMER"
+          npm init -y > /dev/null
+          npm install --ignore-scripts --no-audit --no-fund "$RT" "$CG"
+          test -x node_modules/.bin/dvwe
+          npx --no-install dvwe --help
+          set +e
+          npx --no-install dvwe unknown-subcommand
+          code=$?
+          set -e
+          if [ "$code" -ne 2 ]; then
+            echo "Expected exit code 2 for unknown dvwe command, got $code"
+            exit 1
+          fi
+
+          node --input-type=module <<'JS'
+          const subpaths = [
+            'dataverse-weave',
+            'dataverse-weave/node',
+            'dataverse-weave/testing',
+            'dataverse-weave/query',
+            'dataverse-weave/batch',
+            'dataverse-weave/fetchxml',
+            'dataverse-weave/operations',
+            'dataverse-weave/xrm',
+            'dataverse-weave/testing/xrm',
+          ];
+          for (const spec of subpaths) {
+            const mod = await import(spec);
+            if (!mod || Object.keys(mod).length === 0) {
+              throw new Error(`ESM import produced empty module for ${spec}`);
+            }
+          }
+          console.log(`PASS ESM consumer smoke across ${subpaths.length} entrypoints`);
+          JS
+
+          node <<'JS'
+          const subpaths = [
+            'dataverse-weave',
+            'dataverse-weave/node',
+            'dataverse-weave/testing',
+            'dataverse-weave/query',
+            'dataverse-weave/batch',
+            'dataverse-weave/fetchxml',
+            'dataverse-weave/operations',
+            'dataverse-weave/xrm',
+            'dataverse-weave/testing/xrm',
+          ];
+          for (const spec of subpaths) {
+            const mod = require(spec);
+            if (!mod || Object.keys(mod).length === 0) {
+              throw new Error(`CJS require produced empty module for ${spec}`);
+            }
+          }
+          console.log(`PASS CJS consumer smoke across ${subpaths.length} entrypoints`);
+          JS
+
+      - name: Verify exported documentation links, snippets, and XRM coverage
+        run: |
+          node <<'JS'
+          const { existsSync, readdirSync, readFileSync } = require('node:fs');
+          const path = require('node:path');
+
+          const rootDir = process.cwd();
+          const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+          const failures = [];
+
+          const regions = new Map();
+          const examplesDir = path.join(rootDir, 'docs', 'examples');
+          if (existsSync(examplesDir)) {
+            const walkEx = (dir) => {
+              const out = [];
+              for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => cmp(a.name, b.name))) {
+                const full = path.join(dir, entry.name);
+                if (entry.isDirectory()) out.push(...walkEx(full));
+                else if (entry.isFile() && entry.name.endsWith('.ts')) out.push(full);
+              }
+              return out;
+            };
+            for (const absFile of walkEx(examplesDir)) {
+              const lines = readFileSync(absFile, 'utf8').split(/\r?\n/);
+              const open = new Map();
+              for (let i = 0; i < lines.length; i += 1) {
+                const start = /^\s*\/\/ #region ([\w-]+)\s*$/.exec(lines[i]);
+                const end = /^\s*\/\/ #endregion(?: ([\w-]+))?\s*$/.exec(lines[i]);
+                if (start) open.set(start[1], i);
+                else if (end) {
+                  const name = end[1] ?? [...open.keys()].at(-1);
+                  const from = open.get(name);
+                  if (from === undefined) continue;
+                  open.delete(name);
+                  const body = lines.slice(from + 1, i).filter((l) => !/^\s*\/\/ #(end)?region\b/.test(l));
+                  const indent = Math.min(...body.filter((l) => l.trim() !== '').map((l) => /^\s*/.exec(l)[0].length), Infinity);
+                  const relFromDocs = path.relative(path.join(rootDir, 'docs'), absFile).split(path.sep).join('/');
+                  const text = body.map((l) => l.slice(Number.isFinite(indent) ? indent : 0).replace(/\s+$/, '')).join('\n').replace(/^\n+|\n+$/g, '');
+                  regions.set(`${relFromDocs}#${name}`, text);
+                }
+              }
+            }
+          }
+
+          const anchorsOf = (text) => {
+            const counts = new Map();
+            const anchors = new Set();
+            for (const m of text.matchAll(/^#{1,6}\s+(.+?)\s*#*\s*$/gm)) {
+              const base = m[1].toLowerCase().replace(/`/g, '').replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '-');
+              const seen = counts.get(base) ?? 0;
+              anchors.add(seen === 0 ? base : `${base}-${seen}`);
+              counts.set(base, seen + 1);
+            }
+            return anchors;
+          };
+
+          const docFiles = [];
+          for (const fixed of ['README.md', 'CONTRIBUTING.md', 'SECURITY.md', 'llms.txt', 'packages/runtime/README.md', 'packages/runtime/CHANGELOG.md', 'packages/codegen/README.md', 'packages/codegen/CHANGELOG.md']) {
+            if (existsSync(path.join(rootDir, ...fixed.split('/')))) docFiles.push(fixed);
+          }
+          const docsDir = path.join(rootDir, 'docs');
+          if (existsSync(docsDir)) {
+            const walkDocs = (dir, prefix) => {
+              for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => cmp(a.name, b.name))) {
+                const rel = `${prefix}/${entry.name}`;
+                const abs = path.join(dir, entry.name);
+                if (entry.isDirectory()) {
+                  if (rel !== 'docs/examples') walkDocs(abs, rel);
+                } else if (entry.isFile() && /\.(md|txt)$/i.test(entry.name)) {
+                  docFiles.push(rel);
+                }
+              }
+            };
+            walkDocs(docsDir, 'docs');
+          }
+
+          const texts = new Map();
+          const anchors = new Map();
+          for (const rel of docFiles) {
+            const txt = readFileSync(path.join(rootDir, ...rel.split('/')), 'utf8');
+            texts.set(rel, txt);
+            if (rel.endsWith('.md')) anchors.set(rel, anchorsOf(txt));
+          }
+
+          let checkedLinks = 0;
+          let checkedSnippets = 0;
+          for (const [rel, text] of texts.entries()) {
+            const lines = text.split(/\r?\n/);
+            for (let i = 0; i < lines.length; i += 1) {
+              const fence = /^```(\w*)/.exec(lines[i]);
+              if (!fence) continue;
+              const lang = fence[1];
+              let end = i + 1;
+              while (end < lines.length && !/^```\s*$/.test(lines[end])) end += 1;
+              if (end >= lines.length) {
+                failures.push(`${rel}:${i + 1}: unclosed fenced code block`);
+                break;
+              }
+              const body = lines.slice(i + 1, end).join('\n').replace(/[ \t]+$/gm, '').replace(/^\n+|\n+$/g, '');
+              if (['ts', 'typescript', 'tsx', 'js', 'javascript', 'mjs'].includes(lang)) {
+                const marker = /^<!-- snippet: ([\w./-]+#[\w-]+) -->$/.exec(lines[i - 1] ?? '');
+                if (!marker) failures.push(`${rel}:${i + 1}: code fence missing snippet marker`);
+                else if (!regions.has(marker[1])) failures.push(`${rel}:${i + 1}: unknown snippet region ${marker[1]}`);
+                else if (regions.get(marker[1]) !== body) failures.push(`${rel}:${i + 1}: snippet differs from ${marker[1]}`);
+                else checkedSnippets += 1;
+              }
+              i = end;
+            }
+
+            const proseOnly = text.replace(/^```[\s\S]*?^```/gm, '');
+            for (const match of proseOnly.matchAll(/\[[^\]]*\]\(([^)\s]+)\)/g)) {
+              const target = match[1];
+              const lower = target.toLowerCase();
+              if (lower.startsWith('https://') || lower.startsWith('mailto:')) {
+                checkedLinks += 1;
+                continue;
+              }
+              if (lower.startsWith('http://')) {
+                failures.push(`${rel}: insecure http link ${target}`);
+                checkedLinks += 1;
+                continue;
+              }
+              const [filePart, anchorPart] = target.split('#');
+              const targetRel = filePart === ''
+                ? rel
+                : path.relative(rootDir, path.resolve(path.dirname(path.join(rootDir, ...rel.split('/'))), ...filePart.split('/'))).split(path.sep).join('/');
+              const absTarget = path.join(rootDir, ...targetRel.split('/'));
+              if (targetRel.startsWith('..') || !existsSync(absTarget)) {
+                failures.push(`${rel}: broken link target ${target}`);
+              } else if (anchorPart) {
+                const set = anchors.get(targetRel);
+                if (!set || !set.has(anchorPart.toLowerCase())) failures.push(`${rel}: missing anchor ${target}`);
+              }
+              checkedLinks += 1;
+            }
+          }
+
+          const cov = texts.get('docs/xrm/coverage.md') ?? '';
+          const rows = cov.split(/\r?\n/).filter((l) => l.startsWith('| [') && l.includes('](https://learn.microsoft.com/'));
+          if (rows.length !== 453) failures.push(`docs/xrm/coverage.md: expected 453 rows, found ${rows.length}`);
+
+          if (failures.length > 0) {
+            console.error(failures.join('\n'));
+            process.exit(1);
+          }
+          console.log(`PASS docs: ${docFiles.length} files, ${checkedLinks} links, ${checkedSnippets} snippets, ${rows.length} XRM rows`);
+          JS
+
+      - name: Scan public source and packed artifacts for secrets and local paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          PACK_DIR="$RUNNER_TEMP/pack"
+          node - "$PACK_DIR" <<'JS'
+          const { execFileSync } = require('node:child_process');
+          const { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync } = require('node:fs');
+          const os = require('node:os');
+          const path = require('node:path');
+
+          const packDir = process.argv[2];
+          const darwinSeg = ['/', 'Users', '/'].join('');
+          const linuxSeg = ['/', 'home', '/'].join('');
+          const winHomes = ['Users', 'Projects'].join('|');
+          const patterns = {
+            privateKey: /-----BEGIN (?:RSA |EC |OPENSSH |ENCRYPTED )?PRIVATE KEY-----/,
+            jwt: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}\b/,
+            azureSecret: /\b[A-Za-z0-9_~.-]{3}8Q~[A-Za-z0-9_~.-]{20,}/,
+            awsKey: /\bAKIA[0-9A-Z]{16}\b/,
+            githubToken: /\bgh[pousr]_[A-Za-z0-9]{30,}\b/,
+            npmToken: /\bnpm_[A-Za-z0-9]{30,}\b/,
+            bearerLiteral: /\bBearer\s+(?!synthetic-token-)[A-Za-z0-9._~+/-]{20,}/,
+            connectionSecret: /(?:ClientSecret|Password|AccessKey|SharedAccessKey)\s*=\s*(?![`'"]?(?:\$\{|[<{]|synthetic|example|placeholder|redacted))[`'"]?[^;\s`'"]{6,}/i,
+            realDynamicsHost: /\b(?!(?:example|other|contoso|org)\.crm\d*\.dynamics\.com)[a-z0-9-]+\.crm\d*\.dynamics\.com\b/i,
+            loginTenantHost: /login\.microsoftonline\.com\/(?!0{8}-)[0-9a-f-]{36}/i,
+            nonExampleEmail: /\b[A-Za-z0-9._%+-]+@(?!(?:[A-Za-z0-9-]+\.)*example\.|[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.test(?![A-Za-z0-9.-])|OData\.|odata\.|Microsoft\.)[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/,
+            developerLocalPath: new RegExp(`(?:${darwinSeg}|${linuxSeg}|[A-Za-z]:\\\\(?:${winHomes})\\\\)`, 'i'),
+          };
+
+          const findings = [];
+          let scannedFiles = 0;
+          const scanTree = (label, baseDir, skipDirs) => {
+            const walk = (dir) => {
+              for (const entry of readdirSync(dir, { withFileTypes: true })) {
+                if (skipDirs.has(entry.name)) continue;
+                const full = path.join(dir, entry.name);
+                if (entry.isDirectory()) walk(full);
+                else if (entry.isFile()) {
+                  scannedFiles += 1;
+                  const text = readFileSync(full, 'utf8');
+                  for (const [name, re] of Object.entries(patterns)) {
+                    if (re.test(text)) findings.push({ label, file: path.relative(baseDir, full), pattern: name });
+                  }
+                }
+              }
+            };
+            walk(baseDir);
+          };
+
+          scanTree('workspace', process.cwd(), new Set(['node_modules', '.git', 'dist']));
+          const tmp = mkdtempSync(path.join(os.tmpdir(), 'dw-ci-scan-'));
+          try {
+            for (const f of readdirSync(packDir).filter((n) => n.endsWith('.tgz')).sort()) {
+              const target = path.join(tmp, f.replace(/\.tgz$/, ''));
+              mkdirSync(target, { recursive: true });
+              execFileSync('tar', ['-xzf', path.join(packDir, f), '-C', target], { stdio: 'pipe' });
+              scanTree(`tarball:${f}`, target, new Set());
+            }
+          } finally {
+            rmSync(tmp, { recursive: true, force: true });
+          }
+
+          if (findings.length > 0) {
+            console.error(JSON.stringify(findings, null, 2));
+            process.exit(1);
+          }
+          console.log(`PASS privacy/secret scan across ${scannedFiles} workspace and tarball files (0 findings)`);
+          JS
+
+      - name: Advisory audit (production and dev lockfile, read-only)
+        if: ${{ !cancelled() }}
+        run: |
+          npm audit --omit=dev --audit-level=low
+          npm audit --audit-level=high
+
+      - name: Record CI scope (not release certification)
+        if: ${{ always() && !cancelled() }}
+        shell: bash
+        run: |
+          {
+            echo "### Standalone Public SDK CI Scope"
+            echo "- Verified on standalone root layout: build, typecheck, api:check (9 entrypoints), standalone npm test, npm pack, tarball structure, dvwe CLI & ESM/CJS consumer smoke, exported docs/snippets/XRM rows, workspace/tarball secret scan, and npm audit."
+            echo "- **Not covered here (separate release gates required):** pinned Gitleaks/OSV security admission, packed-consumer bundler/Nest/Vite/XRM fixtures, bundle size ceilings, 4-version TypeScript compiler matrix, canonical Windows compiler performance, and live Dataverse/XRM validation."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  windows-verify:
+    name: Standalone SDK Verify (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Keep committed line endings
+        shell: bash
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22.14.0'
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies without lifecycle scripts
+        run: npm ci --ignore-scripts
+
+      - name: Build runtime and codegen
+        run: |
+          npm run build:runtime
+          npm run build:codegen
+
+      - name: Typecheck runtime, XRM, and codegen
+        run: npm run typecheck
+
+      - name: Run standalone public test suite
+        run: npm test
+
+      - name: Pack and verify dvwe CLI smoke check
+        shell: bash
+        run: |
+          set -euo pipefail
+          PACK_DIR="$RUNNER_TEMP/pack-win"
+          rm -rf "$PACK_DIR"
+          mkdir -p "$PACK_DIR"
+          npm pack --workspace=packages/runtime --pack-destination "$PACK_DIR"
+          npm pack --workspace=packages/codegen --pack-destination "$PACK_DIR"
+          RT="$(ls "$PACK_DIR"/dataverse-weave-[0-9]*.tgz)"
+          CG="$(ls "$PACK_DIR"/dataverse-weave-codegen-*.tgz)"
+          if command -v cygpath >/dev/null 2>&1; then
+            RT="$(cygpath -m "$RT")"
+            CG="$(cygpath -m "$CG")"
+          fi
+          CONSUMER="$RUNNER_TEMP/dvwe-consumer-win"
+          rm -rf "$CONSUMER"
+          mkdir -p "$CONSUMER"
+          cd "$CONSUMER"
+          npm init -y > /dev/null
+          npm install --ignore-scripts --no-audit --no-fund "$RT" "$CG"
+          npx --no-install dvwe --help
+          set +e
+          npx --no-install dvwe unknown-subcommand
+          code=$?
+          set -e
+          if [ "$code" -ne 2 ]; then
+            echo "Expected exit code 2 for unknown dvwe command, got $code"
+            exit 1
+          fi

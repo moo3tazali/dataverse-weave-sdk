@@ -1,0 +1,541 @@
+{
+  "requiredByContract": "docs topic list",
+  "pages": [
+    {
+      "group": "index",
+      "page": "index.md",
+      "topics": [
+        "install",
+        "migration",
+        "faq",
+        "contributing",
+        "release",
+        "xrm"
+      ],
+      "failure": false
+    },
+    {
+      "group": "start",
+      "page": "getting-started/installation.md",
+      "topics": [
+        "install",
+        "peer"
+      ],
+      "failure": false
+    },
+    {
+      "group": "start",
+      "page": "getting-started/quickstart.md",
+      "topics": [
+        "generate",
+        "createClient"
+      ],
+      "failure": true
+    },
+    {
+      "group": "start",
+      "page": "hosts/node.md",
+      "topics": [
+        "Node",
+        "clientCredentialsAuth"
+      ],
+      "failure": true
+    },
+    {
+      "group": "start",
+      "page": "hosts/browser-vite.md",
+      "topics": [
+        "Browser",
+        "Vite"
+      ],
+      "failure": true
+    },
+    {
+      "group": "start",
+      "page": "hosts/nestjs.md",
+      "topics": [
+        "Nest",
+        "provider"
+      ],
+      "failure": true
+    },
+    {
+      "group": "start",
+      "page": "guides/authentication.md",
+      "topics": [
+        "withCaller",
+        "session"
+      ],
+      "failure": true
+    },
+    {
+      "group": "start",
+      "page": "guides/generated-client.md",
+      "topics": [
+        "generated",
+        "registry"
+      ],
+      "failure": false
+    },
+    {
+      "group": "start",
+      "page": "guides/codegen.md",
+      "topics": [
+        "codegen",
+        "snapshot"
+      ],
+      "failure": true
+    },
+    {
+      "group": "start",
+      "page": "guides/schema-drift.md",
+      "topics": [
+        "drift"
+      ],
+      "failure": true
+    },
+    {
+      "group": "reads",
+      "page": "guides/reading-data.md",
+      "topics": [
+        "select",
+        "get"
+      ],
+      "failure": true
+    },
+    {
+      "group": "reads",
+      "page": "guides/query-dsl.md",
+      "topics": [
+        "query"
+      ],
+      "failure": false
+    },
+    {
+      "group": "reads",
+      "page": "guides/filters.md",
+      "topics": [
+        "filter"
+      ],
+      "failure": true
+    },
+    {
+      "group": "reads",
+      "page": "guides/expands.md",
+      "topics": [
+        "expand"
+      ],
+      "failure": false
+    },
+    {
+      "group": "reads",
+      "page": "guides/paging.md",
+      "topics": [
+        "paging",
+        "count"
+      ],
+      "failure": true
+    },
+    {
+      "group": "reads",
+      "page": "guides/aggregates.md",
+      "topics": [
+        "aggregate"
+      ],
+      "failure": false
+    },
+    {
+      "group": "reads",
+      "page": "guides/search.md",
+      "topics": [
+        "search"
+      ],
+      "failure": false
+    },
+    {
+      "group": "reads",
+      "page": "guides/sql.md",
+      "topics": [
+        "sql"
+      ],
+      "failure": false
+    },
+    {
+      "group": "reads",
+      "page": "guides/views.md",
+      "topics": [
+        "view"
+      ],
+      "failure": false
+    },
+    {
+      "group": "reads",
+      "page": "guides/long-query-fallback.md",
+      "topics": [
+        "long",
+        "fallback"
+      ],
+      "failure": false
+    },
+    {
+      "group": "reads",
+      "page": "guides/fetchxml.md",
+      "topics": [
+        "fetchxml"
+      ],
+      "failure": true
+    },
+    {
+      "group": "writes",
+      "page": "guides/writing-data.md",
+      "topics": [
+        "create",
+        "update",
+        "delete"
+      ],
+      "failure": true
+    },
+    {
+      "group": "writes",
+      "page": "guides/alternate-keys.md",
+      "topics": [
+        "alternate key",
+        "upsert"
+      ],
+      "failure": false
+    },
+    {
+      "group": "writes",
+      "page": "guides/concurrency-etags.md",
+      "topics": [
+        "etag",
+        "ifMatch"
+      ],
+      "failure": true
+    },
+    {
+      "group": "writes",
+      "page": "guides/duplicate-detection.md",
+      "topics": [
+        "duplicate detection"
+      ],
+      "failure": false
+    },
+    {
+      "group": "writes",
+      "page": "guides/relationships.md",
+      "topics": [
+        "relationship",
+        "associate"
+      ],
+      "failure": true
+    },
+    {
+      "group": "writes",
+      "page": "guides/lookups-and-choices.md",
+      "topics": [
+        "lookup",
+        "choice"
+      ],
+      "failure": false
+    },
+    {
+      "group": "writes",
+      "page": "guides/batch.md",
+      "topics": [
+        "batch",
+        "changeset"
+      ],
+      "failure": true
+    },
+    {
+      "group": "writes",
+      "page": "guides/files-and-images.md",
+      "topics": [
+        "file",
+        "image"
+      ],
+      "failure": true
+    },
+    {
+      "group": "writes",
+      "page": "guides/operations.md",
+      "topics": [
+        "action",
+        "function",
+        "custom api"
+      ],
+      "failure": true
+    },
+    {
+      "group": "writes",
+      "page": "guides/activities-and-email.md",
+      "topics": [
+        "activity",
+        "email",
+        "activityparty",
+        "attachment",
+        "sendemail",
+        "template"
+      ],
+      "failure": true
+    },
+    {
+      "group": "writes",
+      "page": "guides/rollups.md",
+      "topics": [
+        "rollup"
+      ],
+      "failure": false
+    },
+    {
+      "group": "platform",
+      "page": "guides/errors.md",
+      "topics": [
+        "DataverseError",
+        "kind"
+      ],
+      "failure": true
+    },
+    {
+      "group": "platform",
+      "page": "guides/retry.md",
+      "topics": [
+        "retry"
+      ],
+      "failure": true
+    },
+    {
+      "group": "platform",
+      "page": "guides/cancellation.md",
+      "topics": [
+        "abort",
+        "cancel"
+      ],
+      "failure": true
+    },
+    {
+      "group": "platform",
+      "page": "guides/exact-numerics.md",
+      "topics": [
+        "decimal",
+        "money",
+        "int64"
+      ],
+      "failure": false
+    },
+    {
+      "group": "platform",
+      "page": "guides/dates-and-time.md",
+      "topics": [
+        "dateOnly",
+        "instant",
+        "wallClock"
+      ],
+      "failure": false
+    },
+    {
+      "group": "platform",
+      "page": "guides/security.md",
+      "topics": [
+        "security",
+        "token"
+      ],
+      "failure": false
+    },
+    {
+      "group": "platform",
+      "page": "guides/performance-and-bundles.md",
+      "topics": [
+        "bundle",
+        "tree-shaking"
+      ],
+      "failure": false
+    },
+    {
+      "group": "platform",
+      "page": "guides/testing.md",
+      "topics": [
+        "testing"
+      ],
+      "failure": true
+    },
+    {
+      "group": "platform",
+      "page": "guides/migration.md",
+      "topics": [
+        "migration"
+      ],
+      "failure": false
+    },
+    {
+      "group": "platform",
+      "page": "guides/faq.md",
+      "topics": [
+        "faq"
+      ],
+      "failure": false
+    },
+    {
+      "group": "platform",
+      "page": "guides/troubleshooting.md",
+      "topics": [
+        "troubleshoot"
+      ],
+      "failure": false
+    },
+    {
+      "group": "xrm",
+      "page": "xrm/host-guide.md",
+      "topics": [
+        "host",
+        "Xrm"
+      ],
+      "failure": true
+    },
+    {
+      "group": "xrm",
+      "page": "xrm/forms.md",
+      "topics": [
+        "form"
+      ],
+      "failure": true
+    },
+    {
+      "group": "xrm",
+      "page": "xrm/events.md",
+      "topics": [
+        "event"
+      ],
+      "failure": false
+    },
+    {
+      "group": "xrm",
+      "page": "xrm/fields-controls.md",
+      "topics": [
+        "field",
+        "control",
+        "tab",
+        "section"
+      ],
+      "failure": false
+    },
+    {
+      "group": "xrm",
+      "page": "xrm/quick-views-and-subgrids.md",
+      "topics": [
+        "quick view",
+        "subgrid"
+      ],
+      "failure": false
+    },
+    {
+      "group": "xrm",
+      "page": "xrm/navigation.md",
+      "topics": [
+        "navigation"
+      ],
+      "failure": false
+    },
+    {
+      "group": "xrm",
+      "page": "xrm/offline.md",
+      "topics": [
+        "mobile offline"
+      ],
+      "failure": false
+    },
+    {
+      "group": "xrm",
+      "page": "xrm/app-utility-device-execution.md",
+      "topics": [
+        "app",
+        "utility",
+        "device",
+        "execution"
+      ],
+      "failure": false
+    },
+    {
+      "group": "xrm",
+      "page": "xrm/formxml.md",
+      "topics": [
+        "formxml"
+      ],
+      "failure": true
+    },
+    {
+      "group": "xrm",
+      "page": "xrm/coverage.md",
+      "topics": [
+        "coverage",
+        "Client API"
+      ],
+      "failure": false
+    },
+    {
+      "group": "project",
+      "page": "project/contributing.md",
+      "topics": [
+        "contribut"
+      ],
+      "failure": false
+    },
+    {
+      "group": "project",
+      "page": "project/release-process.md",
+      "topics": [
+        "release",
+        "provenance",
+        "rollback"
+      ],
+      "failure": false
+    },
+    {
+      "group": "project",
+      "page": "project/security-admission.md",
+      "topics": [
+        "gitleaks",
+        "osv",
+        "npm audit",
+        "NOT-CLEARED"
+      ],
+      "failure": false
+    },
+    {
+      "group": "project",
+      "page": "project/versioning-and-deprecation.md",
+      "topics": [
+        "semver",
+        "deprecat"
+      ],
+      "failure": false
+    },
+    {
+      "group": "project",
+      "page": "project/public-api.md",
+      "topics": [
+        "api",
+        "reference"
+      ],
+      "failure": false
+    },
+    {
+      "group": "project",
+      "page": "project/ai-consumers.md",
+      "topics": [
+        "llms.txt",
+        "agent"
+      ],
+      "failure": false
+    },
+    {
+      "group": "project",
+      "page": "agent-context.md",
+      "topics": [
+        "entry point"
+      ],
+      "failure": false
+    }
+  ]
+}

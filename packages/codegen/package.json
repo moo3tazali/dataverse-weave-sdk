@@ -1,0 +1,40 @@
+{
+  "name": "dataverse-weave-codegen",
+  "version": "0.1.0-beta.1",
+  "type": "module",
+  "sideEffects": false,
+  "bin": {
+    "dvwe": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "exports": {
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "node ../../scripts/build-codegen.mjs"
+  },
+  "dependencies": {
+    "dataverse-weave": "0.1.0-beta.1"
+  },
+  "engines": {
+    "node": ">=22.14"
+  },
+  "license": "Apache-2.0",
+  "description": "Code generator for dataverse-weave: typed table, choice, operation and form definitions from Dataverse metadata and FormXML",
+  "keywords": [
+    "dataverse",
+    "codegen",
+    "dynamics-365",
+    "power-platform",
+    "typescript"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
+}
