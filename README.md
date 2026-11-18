@@ -46,6 +46,16 @@ export async function listActiveAccounts(client: AppClient) {
 
 Node.js 22.14 or later. `npm ci --ignore-scripts`, then the scripts listed in [Contributing](docs/project/contributing.md). Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
 
+## Support the Project
+
+Dataverse Weave is free and open source under Apache-2.0.
+
+If it makes your development experience easier, consider supporting its creator, Moataz Ali, and helping more ideas come to life:
+
+- [Buy Me a Coffee](https://ko-fi.com/moo3tazali)
+
+Support is completely voluntary. Contributions, issues, and feedback are welcome regardless of sponsorship, and sponsorship grants no special license, priority support, or feature guarantees.
+
 ## License
 
 Apache License 2.0, see [LICENSE](LICENSE).
