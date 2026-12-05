@@ -61,7 +61,11 @@ export interface MobileOfflineStore<Schema> {
   retrieveMultiple<Entity extends EntityDescriptorIn<Schema>>(entity: Entity, options?: string, maxPageSize?: number): Promise<MobileOfflinePage>;
   /** `updateRecord`: the same payload rules as `create`. */
   update<Entity extends EntityDescriptorIn<Schema>>(entity: Entity, id: Guid<EntityOf<Entity>>, data: Readonly<Record<string, unknown>>): Promise<MobileOfflineReference<EntityOf<Entity>>>;
-  /** `deleteRecord`. */
+  /**
+   * `deleteRecord`: deletes an offline row identified by `entity` and `id`.
+   * Calls `Xrm.WebApi.offline.deleteRecord` after validating `entity` (`FORM_DESCRIPTOR_INVALID` / `FORM_SCHEMA_MISMATCH`) and `id` (`XRM_ARGUMENT_INVALID`).
+   * @returns The deleted row's reference. An answer with another `entityType` or an invalid `id` is `HOST_RESULT_INVALID` with outcome `unknown`.
+   */
   delete<Entity extends EntityDescriptorIn<Schema>>(entity: Entity, id: Guid<EntityOf<Entity>>): Promise<MobileOfflineReference<EntityOf<Entity>>>;
 }
 

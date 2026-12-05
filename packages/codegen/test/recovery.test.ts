@@ -1,4 +1,4 @@
-import { readFile, rm, unlink, writeFile } from 'node:fs/promises';
+import { readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { compare, observe, JOURNAL_NAME } from '../src/diff/compare.js';
@@ -6,7 +6,7 @@ import { GENERATION_NAME, MANIFEST_NAME, type DesiredState } from '../src/emit/p
 import { isCodegenError } from '../src/errors.js';
 import { resolveRoots, type Roots } from '../src/fs/safety.js';
 import { applyGeneration, SimulatedCrash } from '../src/ownership/apply.js';
-import { desiredFor, listFiles, makeWorkspace, memoized, snapshotTree, type Workspace } from './helpers.js';
+import { desiredFor, linkDirectory, listFiles, makeWorkspace, memoized, snapshotTree, type Workspace } from './helpers.js';
 import { syntheticTenant } from './fixtures/tenant.js';
 
 const workspaces: Workspace[] = [];
@@ -152,5 +152,107 @@ describe('fingerprint consistency', () => {
     await writeFile(path.join(roots.state, JOURNAL_NAME), JSON.stringify({ token: 'someone-else' }));
     expect(await codeOf(applyGeneration(roots, first))).toBe('CODEGEN_RECOVERY_REQUIRED');
     expect(await readFile(path.join(roots.state, JOURNAL_NAME), 'utf8')).toContain('someone-else');
+  });
+});
+
+describe('win32 transient rename contention handling', () => {
+  const errno = (code: string, message: string) => Object.assign(new Error(message), { code });
+  const instantSleep = () => Promise.resolve();
+
+  it.each(['EPERM', 'EBUSY'] as const)('retries bounded transient win32 %s contention across source, state, and manifest replacements', async (code) => {
+    const { roots, second } = await seeded();
+    const attempts = new Map<string, number>();
+    const sleeps: number[] = [];
+    const flakyRename: typeof rename = async (temp, dest) => {
+      const name = path.basename(String(dest));
+      const count = (attempts.get(name) ?? 0) + 1;
+      attempts.set(name, count);
+      if ((name === 'schema.ts' || name === GENERATION_NAME || name === MANIFEST_NAME) && count <= 2) {
+        throw errno(code, `${code}: transient lock on ${name}`);
+      }
+      await rename(temp, dest);
+    };
+
+    await applyGeneration(roots, second, { rename: flakyRename, sleep: async (ms) => { sleeps.push(ms); }, platform: 'win32' });
+    expect(attempts.get('schema.ts')).toBe(3);
+    expect(attempts.get(GENERATION_NAME)).toBe(3);
+    expect(attempts.get(MANIFEST_NAME)).toBe(3);
+    expect(sleeps).toEqual([15, 30, 15, 30, 15, 30]);
+    expect(await listFiles(roots.state)).not.toContain(JOURNAL_NAME);
+    expect(compare(second, await observe(roots, second)).changes).toEqual([]);
+  });
+
+  it('propagates persistent win32 EPERM after bounded retries and retains journal for recovery', async () => {
+    const { roots, second } = await seeded();
+    const sleeps: number[] = [];
+    let calls = 0;
+    const stuckRename: typeof rename = async (temp, dest) => {
+      if (path.basename(String(dest)) === GENERATION_NAME) {
+        calls += 1;
+        throw errno('EPERM', 'EPERM: persistent handle lock');
+      }
+      await rename(temp, dest);
+    };
+
+    await expect(applyGeneration(roots, second, { rename: stuckRename, sleep: async (ms) => { sleeps.push(ms); }, platform: 'win32' })).rejects.toMatchObject({ code: 'EPERM' });
+    expect(calls).toBe(6);
+    expect(sleeps).toEqual([15, 30, 60, 120, 200]);
+    expect(await listFiles(roots.state)).toContain(JOURNAL_NAME);
+    expect(await codeOf(applyGeneration(roots, second))).toBe('CODEGEN_RECOVERY_REQUIRED');
+  });
+
+  it.each([
+    ['EACCES', 'win32'],
+    ['EPERM', 'linux'],
+  ] as const)('does not retry %s on %s', async (code, platform) => {
+    const { roots, second } = await seeded();
+    const sleeps: number[] = [];
+    let calls = 0;
+    const failingRename: typeof rename = async (temp, dest) => {
+      if (path.basename(String(dest)) === GENERATION_NAME) {
+        calls += 1;
+        throw errno(code, `${code}: immediate failure`);
+      }
+      await rename(temp, dest);
+    };
+
+    await expect(applyGeneration(roots, second, { rename: failingRename, sleep: async (ms) => { sleeps.push(ms); }, platform })).rejects.toMatchObject({ code });
+    expect(calls).toBe(1);
+    expect(sleeps).toEqual([]);
+    expect(await listFiles(roots.state)).toContain(JOURNAL_NAME);
+  });
+
+  it('re-verifies ancestry before every retry attempt and refuses a swapped junction', async () => {
+    const { roots, second } = await seeded();
+    const outside = await makeWorkspace();
+    workspaces.push(outside);
+    let swapCalls = 0;
+    let swapped = false;
+    const hijackRename: typeof rename = async (temp, dest) => {
+      if (path.dirname(String(dest)).endsWith(`${path.sep}entities`)) {
+        swapCalls += 1;
+        throw errno('EPERM', 'EPERM: brief hold before swap');
+      }
+      await rename(temp, dest);
+    };
+    const swapDuringBackoff = async () => {
+      if (swapped) return;
+      swapped = true;
+      const entitiesDir = path.join(roots.output, 'entities');
+      await rm(entitiesDir, { recursive: true, force: true });
+      await linkDirectory(outside.root, entitiesDir);
+    };
+
+    await expect(applyGeneration(roots, second, { rename: hijackRename, sleep: swapDuringBackoff, platform: 'win32' })).rejects.toMatchObject({ code: 'CODEGEN_PATH_UNSAFE' });
+    expect(swapCalls).toBe(1);
+  });
+
+  it('completes consecutive repeated generations without transient rename failures', async () => {
+    const { roots, first, second } = await seeded();
+    for (let round = 0; round < 5; round += 1) {
+      await applyGeneration(roots, second, { sleep: instantSleep });
+      await applyGeneration(roots, first, { sleep: instantSleep });
+    }
+    expect(compare(first, await observe(roots, first)).changes).toEqual([]);
   });
 });

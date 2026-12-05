@@ -19,6 +19,9 @@ export function normalizeRelationships(entity: RawEntity, selected: ReadonlySet<
   // A navigation with one target per name (`parentcustomerid_account`, `parentcustomerid_contact`) is unaffected, and any other repeated navigation (the same target twice, or different lookup columns) is genuinely
   // ambiguous metadata and fails.
   const shared = sharedNavigations(entity);
+  // Logical lookups (live `owninguser` and `owningteam` report IsLogical) are not emitted as fields (see normalizeAttribute), so a many-to-one relationship
+  // through one keeps its navigation but cannot name a field as its referencing attribute.
+  const logicalLookups = new Set(entity.attributes.filter((attribute) => attribute.isLogical && (attribute.attributeType === 'Lookup' || attribute.attributeType === 'Customer')).map((attribute) => attribute.logicalName));
   const diagnosed = new Set<string>();
   const add = (relationship: RelationshipIr): void => {
     if (!selected.has(relationship.target)) return;
@@ -35,7 +38,7 @@ export function normalizeRelationships(entity: RawEntity, selected: ReadonlySet<
   };
   for (const row of entity.manyToOne) {
     if (row.referencingEntity !== entity.logicalName || row.referencingNavigation === undefined) continue;
-    add({ navigation: row.referencingNavigation, kind: 'many-to-one', schemaName: row.schemaName, target: row.referencedEntity, ...(row.referencingAttribute === undefined ? {} : { referencingAttribute: row.referencingAttribute }) });
+    add({ navigation: row.referencingNavigation, kind: 'many-to-one', schemaName: row.schemaName, target: row.referencedEntity, ...(row.referencingAttribute === undefined || logicalLookups.has(row.referencingAttribute) ? {} : { referencingAttribute: row.referencingAttribute }) });
   }
   for (const row of entity.oneToMany) {
     if (row.referencedEntity !== entity.logicalName || row.referencedNavigation === undefined) continue;

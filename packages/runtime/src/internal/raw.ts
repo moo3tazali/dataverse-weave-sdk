@@ -1,3 +1,4 @@
+import { copyServerError } from './server-evidence.js';
 /**
  * `client.raw.request`: the explicit escape hatch for validated relative Web API requests. It is its own chunk (loaded on first call) so
  * ordinary applications do not carry its validation in the startup graph; every request still runs the one `runRequest` pipeline.
@@ -26,7 +27,7 @@ export async function executeRaw<Decoded = unknown>(state: ClientState, input: R
 /** A non-read raw request answered 408, 502 or 504 may have been committed, so its outcome is `unknown`, the same rule typed writes apply (see write/execute.ts). */
 function uncertainRawOutcome(method: RawRequest['method'], error: unknown): unknown {
   if (method === 'GET' || method === 'HEAD' || !isDataverseError(error) || error.details.outcome !== 'failed' || !uncertainStatus(error.details.status)) return error;
-  return new DataverseError(error.message, { ...error.details, outcome: 'unknown' });
+  return copyServerError(new DataverseError(error.message, { ...error.details, outcome: 'unknown' }), error);
 }
 
 function prepareRawRequest(state: ClientState, input: RawRequest): PreparedRawRequest {

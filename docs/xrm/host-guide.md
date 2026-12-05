@@ -9,7 +9,7 @@ This guide wires the host once. The pages for [forms](forms.md), [events](events
 `/xrm` is a separate, opt-in entry. The root package, `/node` and the generated client never import it, so a backend or an ordinary browser app pays nothing for it. `@types/xrm` is an optional, type-only peer (range `^9.0.97`); install it yourself in the project that uses `/xrm`. The runtime has no dependency on it, and it never enters a bundle.
 
 ```sh
-npm install dataverse-weave
+npm install dataverse-weave@next
 npm install --save-dev @types/xrm
 ```
 
@@ -48,7 +48,7 @@ The host object, the `fetch` function and the origin you trust are each optional
 
 A value you pass is used as given and is never replaced by a discovered one; an invalid explicit value fails with `XRM_ARGUMENT_INVALID` and nothing falls back. A discovered host goes through the same checks as an injected one. Importing the module, or creating a context, performs no request and registers no event.
 
-In a model-driven form script, with the generated factory (which applies your schema), the zero-argument form is enough:
+In a model-driven form script, with the generated factory (which applies your schema), pass an options object. Use `createXrmContext({})` for the default model-driven host setup:
 
 <!-- snippet: examples/xrm/dom/host.ts#host-zero-argument -->
 ```ts
@@ -193,7 +193,7 @@ export async function openHelpPane() {
 
 `dataverse-weave/testing/xrm` builds a deterministic in-memory host from a form descriptor and binds the real `createXrmContext` to it, so your tests run the same wrappers as production. It runs in plain Node with no network. Its default `fetch` rejects and records the attempt, which catches code that reached for the network. Compile tests with the same DOM library and `@types/xrm` as the code they test.
 
-By default nothing is installed globally, so pass `host.xrm` and `host.fetch` explicitly. To test the zero-argument setup that a form script uses, call `host.installGlobals()`: it defines the fake `Xrm` and, when the target has no `location`, a `location` with the host origin, so `createXrmContext({ capabilities })` discovers them. The function it returns restores every property exactly. `createXrmTestHost` also accepts `capabilities`, which `context.client` then carries.
+By default nothing is installed globally, so pass `host.xrm` and `host.fetch` explicitly. To test a form script that discovers the host at invocation, call `host.installGlobals()`: it defines the fake `Xrm` and, when the target has no `location`, a `location` with the host origin, so the generated `createXrmContext({})` discovers them. Pass capabilities in the options object when your script needs them. The function it returns restores every property exactly. `createXrmTestHost` also accepts `capabilities`, which `context.client` then carries.
 
 <!-- snippet: examples/xrm/dom/host.ts#host-node-test -->
 ```ts
@@ -211,9 +211,9 @@ The test host records purposeful evidence (values set, handler counts, notificat
 
 The root bundle never includes XRM, and the `/xrm` entry and the fake host are measured as separate closures: no other scenario can reach them, and the production `/xrm` closure never reaches the fake host. The bundle verification suite fails in the authoritative certification pipeline if either rule is broken.
 
-Over a root client, the `/xrm` entry adds 21,011 bytes gzip (76,121 minified). A representative generated form consumer adds 22,227 bytes gzip. `defineForm` alone is 12,742 bytes gzip and pulls none of the context, form, navigation or client code. `testing/xrm` adds about 8.3 KB gzip over `/xrm` (8,497 bytes: 60,080 minus 51,583 startup gzip) and appears in no production bundle. These figures come from packed-build esbuild measurements (see the [performance and bundles guide](../guides/performance-and-bundles.md) for the method and the other closures) and are checked against the documentation during release certification.
+Over a root client, the `/xrm` entry adds 21,029 bytes gzip (76,201 minified). A representative generated form consumer adds 22,247 bytes gzip. `defineForm` alone is 12,793 bytes gzip and pulls none of the context, form, navigation or client code. `testing/xrm` adds 8,501 bytes gzip over `/xrm` (60,682 minus 52,181 startup gzip) and appears in no production bundle. These figures come from packed-build esbuild measurements (see the [performance and bundles guide](../guides/performance-and-bundles.md) for the method and the other closures) and are checked against the documentation during release certification.
 
-The `/xrm` increment over a root client is budgeted at 21,120 bytes gzip, and the representative generated form at 22,272. The measured figures are 21,011 bytes for the façade and 22,227 for a representative generated form, both under those budgets, and the bundle gate fails if either goes over. The budget is a bundle limit, not a performance certification. See the [performance and bundles guide](../guides/performance-and-bundles.md) for how the other closures compare.
+The `/xrm` increment over a root client is budgeted at 21,120 bytes gzip, and the representative generated form at 22,272. The measured figures are 21,029 bytes for the façade and 22,247 for a representative generated form, both under those budgets, and the bundle gate fails if either goes over. The budget is a bundle limit, not a performance certification. See the [performance and bundles guide](../guides/performance-and-bundles.md) for how the other closures compare.
 
 ## What the SDK does not wrap
 

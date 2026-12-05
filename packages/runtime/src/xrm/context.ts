@@ -8,6 +8,7 @@ import { createDataverseClient } from '../client.js';
 import { createFetchTransport } from '../transport.js';
 import { organizationOrigin } from '../protocol/url.js';
 import { isDataverseError } from '../index.js';
+import { engineExports } from '../internal/lazy.js';
 import type { HttpRequest, HttpTransport } from '../transport.js';
 import type { BinaryHttpRequest } from '../files/types.js';
 import type { XrmContext, XrmContextOptions } from './types.js';
@@ -91,7 +92,7 @@ function sessionTransport(host: unknown, fetchImpl: typeof fetch): HttpTransport
     binary: Object.freeze({
       async send(request: BinaryHttpRequest) {
         online();
-        return (await import('../files/fetch-binary.js')).createFetchBinary('same-origin', fetchImpl).send(request);
+        return engineExports(await import('../files/fetch-binary.js')).createFetchBinary('same-origin', fetchImpl).send(request);
       },
     }),
   });

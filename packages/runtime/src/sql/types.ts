@@ -30,9 +30,9 @@ export interface SqlAnyColumn { readonly kind: 'sql-column'; readonly '~sql': re
 export type SqlExpression = SqlAnyColumn | SqlAggregate<unknown>;
 export interface SqlPredicate { readonly kind: 'sql-predicate' }
 
-/** Columns the SQL subset supports: readable fields except multi-select choices. */
+/** Columns the SQL subset supports: readable fields except multi-select choices and managed properties. */
 type SqlFieldKey<Descriptor> = {
-  [Key in Extract<keyof FieldsOf<Descriptor>, string>]: FieldsOf<Descriptor>[Key] extends { readonly read: true; readonly kind: infer Kind } ? (Kind extends 'multichoice' ? never : Key) : never;
+  [Key in Extract<keyof FieldsOf<Descriptor>, string>]: FieldsOf<Descriptor>[Key] extends { readonly read: true; readonly kind: infer Kind } ? (Kind extends 'multichoice' | 'managedboolean' ? never : Key) : never;
 }[Extract<keyof FieldsOf<Descriptor>, string>];
 export type SqlColumnKey<Descriptor> = SqlFieldKey<Descriptor> | PrimaryIdOf<Descriptor>;
 type KindOfKey<Descriptor, Key> = Key extends keyof FieldsOf<Descriptor> ? (FieldsOf<Descriptor>[Key] extends { readonly kind: infer Kind extends string } ? Kind : never) : 'guid';

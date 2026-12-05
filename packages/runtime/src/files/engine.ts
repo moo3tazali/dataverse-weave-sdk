@@ -1,3 +1,4 @@
+import { copyServerError, hasServerCode } from '../internal/server-evidence.js';
 /**
  * File and Image transfers (planning/36 section 9.3, 27). One engine serves both handle kinds. Loaded on first use.
  *
@@ -52,13 +53,13 @@ function failure(t: Target, kind: 'transport' | 'mapping', code: string, message
 }
 /** Transport and cancellation errors come from the shared pipeline without a feature; a transfer names its own (`file` or `image`). */
 function stamp(feature: Feature, error: unknown): unknown {
-  return isDataverseError(error) && error.details.feature === undefined ? new DataverseError(error.message, { ...error.details, feature }) : error;
+  return isDataverseError(error) && error.details.feature === undefined ? copyServerError(new DataverseError(error.message, { ...error.details, feature }), error) : error;
 }
 /** The one entry wrapper of every transfer operation: validation diagnostics (guarded) plus the feature stamp. */
 function run<Value>(t: Target, work: () => Promise<Value>): Promise<Value> {
   return guarded(t.context, async () => { try { return await work(); } catch (error) { throw stamp(t.kind, error); } });
 }
-const isNotFound = (error: unknown): boolean => isDataverseError(error) && error.details.status === 404 && error.details.odataCode === NOT_FOUND_CODE;
+const isNotFound = (error: unknown): boolean => isDataverseError(error) && error.details.status === 404 && hasServerCode(error, NOT_FOUND_CODE);
 function integer(value: unknown): number | undefined {
   const token = numberToken(value) ?? (typeof value === 'string' ? value : undefined);
   if (token === undefined || !/^\d{1,16}$/.test(token)) return undefined;
@@ -220,7 +221,7 @@ async function* chunks(t: Target, first: BinaryDownloadResponse, plan: RangePlan
 function afterInitialize(error: unknown, step: string): DataverseError {
   if (!isDataverseError(error)) return new DataverseError('The upload source failed after the transfer started.', { kind: 'transport', code: 'BINARY_SOURCE_FAILED', outcome: 'unknown', operation: step });
   const outcome = error.details.outcome === 'not-submitted' ? 'unknown' : error.details.outcome;
-  return new DataverseError(error.message, { ...error.details, outcome, operation: step });
+  return copyServerError(new DataverseError(error.message, { ...error.details, outcome, operation: step }), error);
 }
 
 export function upload(handle: object, input: unknown, options?: unknown): Promise<unknown> {

@@ -79,6 +79,8 @@ export interface OuterRequest {
   readonly feature: ErrorFeature;
 }
 export interface OuterResult {
+  readonly sensitiveSpans?: readonly Uint32Array[];
+
   readonly status: number;
   readonly headers: Readonly<Record<string, string>>;
   readonly text: string;

@@ -12,6 +12,73 @@ The kind and the outcome are string-literal unions, exported as the types `Error
 
 The other fields are optional evidence: `feature` (which part of the SDK raised it), `status` and `odataCode` (what Dataverse answered), `retryAfterMs`, `requestIds` (the `req_id` and `x-ms-service-request-id` values, when the service sent them), `fieldPath` (where a validation or mapping problem is) and, for token acquisition, `authErrorCode`.
 
+
+## Original Dataverse error evidence
+
+Two plug-ins can both return Dataverse code `0x80040265` while one says “Insufficient available stock.” and another says “Purchase request is already completed.” Both remain `HTTP_REJECTED`; `details.code` is the SDK code and `details.odataCode` is the safely shaped Dataverse code. A generic Dataverse code does not identify a business rule.
+
+`getServerErrorDetails(error)` explicitly retrieves selected server `code`, `message`, and, when the documented annotation is actually present and valid, `subErrorCode`. A message must be valid Unicode and at most 4,096 UTF-16 code units; an invalid or longer message is omitted, never truncated. A selected field that contains the active bearer token is also omitted. A Retry-After hint containing that token is omitted as well. The response is untrusted and may contain sensitive data. It is not safe to log or display automatically, nor a stable machine-readable business identifier. Custom plug-in sub-error codes can help when actually supplied, but annotations are optional and this SDK does not request them just to recover a message.
+
+<!-- snippet: examples/platform/errors.ts#server-evidence -->
+```ts
+export function inspectBusinessRejection(error: unknown): string | undefined {
+  if (!isDataverseError(error) || error.details.outcome !== 'failed') return undefined;
+  const server = getServerErrorDetails(error);
+  // Apply the application's disclosure policy before showing server?.message.
+  return server?.message;
+}
+```
+
+A normal typed update uses the same accessor:
+
+<!-- snippet: examples/platform/errors.ts#server-update -->
+```ts
+export async function updateWithEvidence(client: Client, id: Guid<'account'>, name: string): Promise<void> {
+  try {
+    await client.entity(Account).update(id, { name });
+  } catch (error) {
+    if (isDataverseError(error)) {
+      const server = getServerErrorDetails(error);
+      // The application decides whether server?.message may be disclosed.
+      void server;
+    }
+    throw error;
+  }
+}
+```
+
+This example only retrieves text: the application must decide whether disclosure is appropriate. Check `details.outcome` first. A later failure does not rule out an earlier uncertain write; reconcile `unknown` outcomes. Standard error messages, safe details, JSON serialization, diagnostics and normal inspection omit server evidence. The non-enumerable registered symbol supports ESM/CommonJS copies, but reflection, debugger tools or inspection with hidden properties can reveal it; it is not a security boundary. The SDK retains no raw response, headers, inner error or plug-in trace through this accessor. Native XRM host exceptions and Search's separate HTTP-200 service error payload are not treated as Web API error evidence.
+
+For a NestJS exception filter, keep safe logging separate from the application-owned disclosure decision. Supply the mapping below to `HttpException` only after choosing your policy; do not forward arbitrary server messages.
+
+<!-- snippet: examples/start/hosts/nest.ts#nest-error-boundary -->
+```ts
+import { HttpException } from '@nestjs/common';
+/** Application-owned policy: only approved text can cross the API boundary. */
+export function mapErrorForHttp(error: unknown, approved: ReadonlySet<string>): { status: number; message: string } {
+  // Log only verified SDK-safe fields; do not log arbitrary exceptions or server evidence.
+  if (isDataverseError(error) && error.details.outcome === 'failed') {
+    const message = getServerErrorDetails(error)?.message;
+    if (message !== undefined && approved.has(message)) return { status: 400, message };
+  }
+  return { status: 500, message: 'The request could not be completed.' };
+}
+/** Call from a Nest exception filter after writing any safe diagnostic. */
+export function throwMappedHttpError(error: unknown, approved: ReadonlySet<string>): never {
+  const body = mapErrorForHttp(error, approved);
+  throw new HttpException(body.message, body.status);
+}
+```
+
+Render only the approved response message as text, never raw HTML:
+
+<!-- snippet: examples/platform/dom/render-error.ts#render-approved-message -->
+```ts
+export function renderApprovedMessage(target: HTMLElement, approvedMessage: string): void {
+  target.textContent = approvedMessage;
+}
+```
+
 ## The four outcomes
 
 The outcome is the part of the model that prevents duplicate writes. It is assigned from what the SDK actually observed, never guessed.
@@ -56,7 +123,7 @@ The function below is a complete, exhaustive classification. It checks the outco
 
 <!-- snippet: examples/platform/errors.ts#imports -->
 ```ts
-import { isDataverseError, requireEtag, type ErrorKind, type Guid } from 'dataverse-weave';
+import { getServerErrorDetails, isDataverseError, requireEtag, type ErrorKind, type Guid } from 'dataverse-weave';
 import { createBatch, getBatchReport } from 'dataverse-weave/batch';
 import { Account, createClient } from '../../dataverse.generated/index.js';
 type Client = ReturnType<typeof createClient>;
@@ -200,7 +267,7 @@ A failure in the middle of a long read does not invalidate the pages you already
 
 ## Logging safely
 
-`error.details` is a closed set of safe fields, and `JSON.stringify(error)` serialises only the name, the SDK-written message and those details. The server's own message text is not copied into the error, because it can contain personal data. Request, URL, headers, bodies and tokens are never attached either. Keep the `requestIds` when you have them: they are what Microsoft support asks for.
+`error.details` is a closed set of safe fields, and `JSON.stringify(error)` serialises only the name, the SDK-written message and those details. The server's message may contain personal data and is omitted from those safe fields and serialization; it is available only through the explicit accessor described above. Raw requests, URLs, headers, bodies and tokens are not attached. Keep the `requestIds` when you have them: they are what Microsoft support asks for.
 
 <!-- snippet: examples/platform/errors.ts#safe-logging -->
 ```ts

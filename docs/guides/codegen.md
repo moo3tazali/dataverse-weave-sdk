@@ -116,7 +116,12 @@ Changing `publisherPrefix` changes names, so run `generate` without `--entity` a
 | `check` | Compare live metadata with the committed output. Add `--offline` to compare with the snapshot instead; the notice says the live environment was not verified. | 0 in sync, 1 drift, 2 error |
 | `diff` | Like `check`, with the semantic schema changes listed. | 0, or 2 on conflicts |
 
-`generate`, `check` and `diff` accept `--config`, `--output`, `--state-directory` and `--offline`. `--dry-run` and `--entity` belong to `generate` only. Giving the same option twice is a `CODEGEN_USAGE` error. With `--offline` the commands use the committed snapshot instead of the environment. That proves the output reproduces from the snapshot, and nothing about whether any environment still matches it. There is no `--force` and no way to adopt existing files. Selected tables are reviewed configuration, not command line arguments.
+`generate`, `check` and `diff` accept `--config`, `--output`, `--state-directory` and `--offline`. `--dry-run` and `--entity` belong to `generate` only. Giving the same option twice is a `CODEGEN_USAGE` error.
+
+- **Offline workflow (`--offline`):** Once `./.dataverse/schema.snapshot.json` is committed, `dvwe generate --offline`, `dvwe check --offline`, and `dvwe diff --offline` reproduce and verify generated code cleanly with no `DATAVERSE_CONNECTION`, no credentials, and no network access. Changing `connection.fromEnv` or `output` naming does not require live Dataverse access if the snapshot matches your `entities` and `operations` selection.
+- **Online-only boundaries:** Adding a new table or operation, updating column metadata after Dataverse customization changes, changing `jsdoc` language from what the snapshot recorded, or running `generate --entity <logicalName>` all require live metadata access (`--offline` cannot discover metadata not yet in the snapshot, and `--entity` updates only that table using the remaining tables from the snapshot).
+
+With `--offline` the commands use the committed snapshot instead of the environment. That proves the output reproduces from the snapshot, and nothing about whether any environment still matches it. There is no `--force` and no way to adopt existing files. Selected tables are reviewed configuration, not command line arguments.
 
 `dvwe --help` or `dvwe -h` prints the command and option summary on standard output and exits 0. A missing or unknown command exits 2 with a usage error that repeats the command list. `--help` is read only as the first argument, so `dvwe generate --help` is not supported.
 

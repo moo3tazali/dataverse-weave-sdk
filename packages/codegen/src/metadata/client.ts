@@ -20,7 +20,7 @@ export interface MetadataSource {
 }
 
 const CRM = 'Microsoft.Dynamics.CRM';
-const ATTRIBUTE_SELECT = 'LogicalName,SchemaName,IsCustomAttribute,AttributeType,AttributeTypeName,IsValidForRead,IsValidForCreate,IsValidForUpdate,IsValidForAdvancedFind,RequiredLevel,AttributeOf,SourceType,IsPrimaryId,IsLogical';
+const ATTRIBUTE_SELECT = 'LogicalName,SchemaName,IsCustomAttribute,AttributeType,AttributeTypeName,IsValidForRead,IsValidForCreate,IsValidForUpdate,IsValidForAdvancedFind,IsValidODataAttribute,RequiredLevel,AttributeOf,SourceType,IsPrimaryId,IsLogical';
 /** Display label columns. Requested only when labels were asked for, so the default requests stay byte-identical. */
 const LABEL_SELECT = ',DisplayName,Description';
 const RELATIONSHIP_SELECT = 'SchemaName,ReferencedEntity,ReferencingEntity,ReferencingAttribute,ReferencedEntityNavigationPropertyName,ReferencingEntityNavigationPropertyName';
@@ -189,6 +189,11 @@ async function acquireAttributes(bounded: ReturnType<typeof boundedSource>, logi
     for (const row of await cast(type, 'LogicalName', 'OptionSet')) {
       const name = strOf(row.LogicalName, 'LogicalName', LOGICAL);
       merge(name, { optionSet: row.OptionSet === null || row.OptionSet === undefined ? undefined : parseOptionSet(row.OptionSet, `${logicalName}.${name}.OptionSet`) });
+    }
+  }
+  if ([...attributes.values()].some((attribute) => attribute.attributeType === 'ManagedProperty')) {
+    for (const row of await cast('ManagedPropertyAttributeMetadata', 'LogicalName,ValueAttributeTypeCode')) {
+      merge(strOf(row.LogicalName, 'LogicalName', LOGICAL), { managedPropertyValueType: optStr(row.ValueAttributeTypeCode, 'ValueAttributeTypeCode') });
     }
   }
   return [...attributes.values()];

@@ -6,7 +6,7 @@ Dataverse Weave separates three questions that are easy to blur. Who supplies th
 
 | Situation | Use | Entry |
 | --- | --- | --- |
-| Server or job with an app registration and client secret | `clientCredentialsAuth({ tenantId, clientId, clientSecret })` | `dataverse-weave/node` |
+| Server or job with an app registration and client secret | `./dataverse.generated/server.js` `createClient()` with `DATAVERSE_CONNECTION` (or explicit `clientCredentialsAuth`) | `./dataverse.generated/server.js`, `dataverse-weave/node` |
 | Managed identity, certificate or federated credential | `fromTokenCredential(credential)` | `dataverse-weave/node` |
 | Standalone browser app | A custom bearer provider backed by your login library | `dataverse-weave` |
 | Page on the Dataverse origin, or a model-driven form | `{ kind: 'session' }` or `createXrmContext` | `dataverse-weave`, `dataverse-weave/xrm` |

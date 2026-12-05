@@ -66,9 +66,13 @@ No. A `Date` does not say whether you mean a calendar date, a moment, or a wall-
 
 ## Setup and security
 
+### What is the simplest setup for Node.js or NestJS?
+
+Run `npx dvwe init` and `npx dvwe generate`, set the single `DATAVERSE_CONNECTION` environment variable, import `createClient` from `./dataverse.generated/server.js`, and call `createClient()` once per process (or inside a NestJS singleton factory provider). You do not need four Azure variables or manual `clientCredentialsAuth` wiring unless you customize tokens or connect to multiple environments. See [Node.js](../hosts/node.md) and [NestJS](../hosts/nestjs.md).
+
 ### Which authentication do I use?
 
-A server uses `clientCredentialsAuth` from `dataverse-weave/node`. A browser app uses a bearer provider backed by your sign-in library, and code on the Dataverse origin can use the session. See [authentication](authentication.md) and [security](security.md).
+On Node.js and NestJS servers, import from `./dataverse.generated/server.js` and call `createClient()` with `DATAVERSE_CONNECTION` (which wires `clientCredentialsAuth` from `dataverse-weave/node`), or pass explicit `clientCredentialsAuth` / `fromTokenCredential`. In browsers, always import from `./dataverse.generated/client.js`: Dataverse Web Resources use `{ url: window.location.origin, auth: { kind: 'session' } }` (paired with a Node dev-server middleware during `vite dev`), standalone web apps use a `bearer` provider backed by MSAL/OIDC/BFF, and model-driven forms use `dataverse-weave/xrm`. See [Browser and Vite](../hosts/browser-vite.md), [authentication](authentication.md), and [security](security.md).
 
 ### Why can I not set an `Authorization` header?
 

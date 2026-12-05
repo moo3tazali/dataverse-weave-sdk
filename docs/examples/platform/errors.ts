@@ -1,5 +1,5 @@
 // #region imports
-import { isDataverseError, requireEtag, type ErrorKind, type Guid } from 'dataverse-weave';
+import { getServerErrorDetails, isDataverseError, requireEtag, type ErrorKind, type Guid } from 'dataverse-weave';
 import { createBatch, getBatchReport } from 'dataverse-weave/batch';
 import { Account, createClient } from '../../dataverse.generated/index.js';
 type Client = ReturnType<typeof createClient>;
@@ -123,3 +123,27 @@ export function describeError(error: unknown): string {
   return JSON.stringify({ kind, code, outcome, status, requestIds, retryAfterMs });
 }
 // #endregion safe-logging
+
+// #region server-evidence
+export function inspectBusinessRejection(error: unknown): string | undefined {
+  if (!isDataverseError(error) || error.details.outcome !== 'failed') return undefined;
+  const server = getServerErrorDetails(error);
+  // Apply the application's disclosure policy before showing server?.message.
+  return server?.message;
+}
+// #endregion server-evidence
+
+// #region server-update
+export async function updateWithEvidence(client: Client, id: Guid<'account'>, name: string): Promise<void> {
+  try {
+    await client.entity(Account).update(id, { name });
+  } catch (error) {
+    if (isDataverseError(error)) {
+      const server = getServerErrorDetails(error);
+      // The application decides whether server?.message may be disclosed.
+      void server;
+    }
+    throw error;
+  }
+}
+// #endregion server-update

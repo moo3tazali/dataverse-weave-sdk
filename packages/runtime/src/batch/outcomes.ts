@@ -1,3 +1,4 @@
+import { copyServerError, hasServerCode } from '../internal/server-evidence.js';
 /**
  * Correlation and truthful outcomes (planning/11, amendment 44). A response part is attributed to a planned item by its echoed Content-ID first.
  * A part without one is attributed by position ONLY when the structure proves it: the envelope is complete (as many anonymous parts as unanswered
@@ -15,6 +16,7 @@ import { httpError } from '../internal/failures.js';
 import { DataverseError, isDataverseError } from '../index.js';
 import { parseExactJson } from '../internal/exact-json.js';
 import type { ReadResponse } from '../internal/read-context.js';
+import type { SensitiveParts } from '../internal/batch-sensitive.js';
 import { classify, uncertainStatus } from '../write/execute.js';
 import type { ParsedItem, ParsedPart } from './mime-reader.js';
 import type { PlanData, PlannedOperation } from './plan.js';
@@ -37,24 +39,26 @@ const base = (operation: PlannedOperation) => ({
   request: Object.freeze({ kind: operation.kind, entity: operation.entity }),
 });
 
-function safeError(part: ParsedPart, maxBytes: number): SafeOperationError {
+function safeError(part: ParsedPart, maxBytes: number, sensitiveParts?: SensitiveParts): SafeOperationError {
   let body: unknown;
   try { body = part.bodyText === '' ? undefined : parseExactJson(part.bodyText, { maxSourceBytes: maxBytes }); } catch { body = undefined; }
-  const error = classify(httpError({ status: part.status, headers: part.headers, bodyText: '', finalUrl: '' }, body, 'batch'));
+  const error = classify(httpError({ status: part.status, headers: part.headers, bodyText: '', finalUrl: '' }, body, 'batch', true, undefined, sensitiveParts?.get(part.bodyText)));
   const details = (error as DataverseError).details;
-  return Object.freeze({ kind: details.kind, code: details.code, status: part.status, ...(details.odataCode === undefined ? {} : { odataCode: details.odataCode }) });
+  const safe = copyServerError({ kind: details.kind, code: details.code, status: part.status, ...(details.odataCode === undefined ? {} : { odataCode: details.odataCode }) }, error);
+  Object.defineProperty(safe, Symbol.for('dataverse-weave.batch-operation-error'), { value: true });
+  return Object.freeze(safe);
 }
 
-function inner(part: ParsedPart, maxBytes: number): { readonly response: ReadResponse; readonly bodyValid: boolean } {
+function inner(part: ParsedPart, maxBytes: number, sensitiveParts?: SensitiveParts): { readonly response: ReadResponse; readonly bodyValid: boolean } {
   let body: unknown;
   let bodyValid = true;
   if (part.bodyText !== '') { try { body = parseExactJson(part.bodyText, { maxSourceBytes: maxBytes }); } catch { bodyValid = false; } }
-  const requestId = part.headers.req_id;
+  const requestId = sensitiveParts?.get(part.bodyText)?.requestId ? undefined : part.headers.req_id;
   return { response: { status: part.status, headers: part.headers, body, ...(requestId !== undefined && /^[0-9a-f-]{16,64}$/i.test(requestId) ? { requestId } : {}) }, bodyValid };
 }
 
-function fromPart(operation: PlannedOperation, part: ParsedPart, maxBytes: number): Result {
-  const { response, bodyValid } = inner(part, maxBytes);
+function fromPart(operation: PlannedOperation, part: ParsedPart, maxBytes: number, sensitiveParts?: SensitiveParts): Result {
+  const { response, bodyValid } = inner(part, maxBytes, sensitiveParts);
   if (part.status >= 200 && part.status < 300) {
     if (!bodyValid) return Object.freeze({ ...base(operation), outcome: 'succeeded', resultStatus: 'unavailable', status: part.status, errorCode: 'RESPONSE_JSON_INVALID' });
     try {
@@ -68,9 +72,9 @@ function fromPart(operation: PlannedOperation, part: ParsedPart, maxBytes: numbe
   }
   // A gateway answer to a mutation cannot prove the server did not run it; a read has no effect to be unsure about.
   if (operation.kind !== 'get' && uncertainStatus(part.status)) return plain(operation, 'unknown');
-  const error = safeError(part, maxBytes);
+  const error = safeError(part, maxBytes, sensitiveParts);
   // The ordinary read maps a missing record to null; a batch GET reports the same truth.
-  if (operation.kind === 'get' && part.status === 404 && error.odataCode === NOT_FOUND) return Object.freeze({ ...base(operation), outcome: 'succeeded', resultStatus: 'decoded', status: 404, data: null });
+  if (operation.kind === 'get' && part.status === 404 && hasServerCode(error, NOT_FOUND)) return Object.freeze({ ...base(operation), outcome: 'succeeded', resultStatus: 'decoded', status: 404, data: null });
   return Object.freeze({ ...base(operation), outcome: 'failed', status: part.status, error });
 }
 
@@ -92,7 +96,7 @@ function shapeProblem(planned: PlanData['items'][number], item: ParsedItem): str
   return item.parts.some(part => part.status < 200 || part.status >= 300) ? 'BATCH_RESPONSE_INCONSISTENT' : undefined;
 }
 
-export function interpret(plan: PlanData, response: readonly ParsedItem[], maxBytes: number, continueOnError: boolean): Interpretation {
+export function interpret(plan: PlanData, response: readonly ParsedItem[], maxBytes: number, continueOnError: boolean, sensitiveParts?: SensitiveParts): Interpretation {
   let problem: string | undefined;
   const note = (code: string): void => { problem ??= code; };
   const owner = new Map<string, number>();
@@ -139,7 +143,7 @@ export function interpret(plan: PlanData, response: readonly ParsedItem[], maxBy
     lastAnswered = index;
     if (planned.kind === 'request') {
       if (item.kind !== 'part') { note('BATCH_RESPONSE_INCONSISTENT'); results.set(planned.operation.ordinal, plain(planned.operation, 'unknown')); return; }
-      const result = fromPart(planned.operation, item.part, maxBytes);
+      const result = fromPart(planned.operation, item.part, maxBytes, sensitiveParts);
       if (result.outcome === 'failed') lastFailure = index;
       else if (result.outcome === 'unknown') note('BATCH_PART_OUTCOME_UNKNOWN');
       results.set(planned.operation.ordinal, result);
@@ -155,28 +159,28 @@ export function interpret(plan: PlanData, response: readonly ParsedItem[], maxBy
         if (uncertainStatus(part.status)) { unknownGroup('BATCH_PART_OUTCOME_UNKNOWN'); return; }
         lastFailure = index;
         groupOutcome.set(planned.group.id, 'rolled-back');
-        const cause = safeError(part, maxBytes);
+        const cause = safeError(part, maxBytes, sensitiveParts);
         for (const operation of operations) {
           results.set(operation.ordinal, operation.id === part.contentId
             ? Object.freeze({ ...base(operation), outcome: 'failed', status: part.status, error: cause }) as Result
-            : Object.freeze({ ...base(operation), outcome: 'rolled-back', cause }) as Result);
+            : Object.freeze({ ...base(operation), outcome: 'rolled-back', cause: Object.freeze({ ...cause }) }) as Result);
         }
         return;
       }
       const byId = new Map(item.parts.map((part) => [part.contentId, part] as const));
       groupOutcome.set(planned.group.id, 'committed');
-      for (const operation of operations) results.set(operation.ordinal, fromPart(operation, byId.get(operation.id) as ParsedPart, maxBytes));
+      for (const operation of operations) results.set(operation.ordinal, fromPart(operation, byId.get(operation.id) as ParsedPart, maxBytes, sensitiveParts));
       return;
     }
     // One response part for a changeset: the authoritative failure of the whole group.
     if (uncertainStatus(item.part.status)) { unknownGroup('BATCH_PART_OUTCOME_UNKNOWN'); return; }
     lastFailure = index;
     groupOutcome.set(planned.group.id, 'rolled-back');
-    const cause = safeError(item.part, maxBytes);
+    const cause = safeError(item.part, maxBytes, sensitiveParts);
     for (const operation of operations) {
       results.set(operation.ordinal, operation.id === item.part.contentId
         ? Object.freeze({ ...base(operation), outcome: 'failed', status: item.part.status, error: cause }) as Result
-        : Object.freeze({ ...base(operation), outcome: 'rolled-back', cause }) as Result);
+        : Object.freeze({ ...base(operation), outcome: 'rolled-back', cause: Object.freeze({ ...cause }) }) as Result);
     }
   });
 

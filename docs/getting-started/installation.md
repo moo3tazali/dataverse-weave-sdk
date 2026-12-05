@@ -4,16 +4,11 @@ Dataverse Weave is two npm packages released together. `dataverse-weave` is the 
 
 ## Release status
 
-The packages in this offline Beta candidate export (version `0.1.0-beta.1`, intended future npm dist-tag `next`) are not yet published to the npm registry. The package names below are the names the first publication will use. Until then, install both packages from the packed tarballs of the build you were given.
+Install the public Beta (`0.1.0-beta.1`) from npm using the `next` dist-tag.
 
 ```sh
-# After publication
-npm install dataverse-weave
-npm install --save-dev dataverse-weave-codegen
-
-# From the packed tarballs of a prerelease build (install both in one command)
-npm install ./dataverse-weave-0.1.0-beta.1.tgz
-npm install --save-dev ./dataverse-weave-codegen-0.1.0-beta.1.tgz
+npm install dataverse-weave@next
+npm install --save-dev dataverse-weave-codegen@next
 ```
 
 ## Requirements
@@ -34,13 +29,23 @@ Import the package only through its documented subpaths. Anything else, includin
 | `dataverse-weave/node` | `clientCredentialsAuth` and `fromTokenCredential` for servers. Not available in browser builds. |
 | `dataverse-weave/query` | Reusable query definitions (`defineQuery`, `debugQuery`). |
 | `dataverse-weave/batch` | `createBatch` and `getBatchReport` for changesets and batched reads. |
-| `dataverse-weave/fetchxml` | Advanced FetchXML adapter. The normal path is `client.fetchXml`. |
+| `dataverse-weave/fetchxml` | `defineFetchResult` (used by `client.fetchXml.query`) and the advanced `createFetchXmlClient` adapter. |
 | `dataverse-weave/operations` | Advanced descriptor-driven operation execution. The normal path is the generated `client.operations.*` methods. |
 | `dataverse-weave/testing` | `createScriptedTransport` for deterministic tests with no network. |
 | `dataverse-weave/xrm` | Model-driven form and host support, including `defineForm`. |
 | `dataverse-weave/testing/xrm` | A fake host (`createXrmTestHost`) for testing form code in plain Node.js. |
 
 Search, SQL, saved views, FetchXML, operations and Email are not separate imports. They are lazy modules on the client (`client.search`, `client.sql`, `client.views`, `client.fetchXml`, `client.operations`, `client.activities.email`) and load their code only when first used.
+
+### Generated entry points (`./dataverse.generated/*`)
+
+When `dvwe generate` writes into `./src/dataverse.generated`, pick the entry point for your host:
+
+| Generated file | Host / use case | Notes |
+| --- | --- | --- |
+| `./dataverse.generated/server.js` | Node.js and NestJS backends | Recommended server default: `createClient()` reads `DATAVERSE_CONNECTION` (or `connection.fromEnv`). Never import in browser bundles. |
+| `./dataverse.generated/client.js` (`index.js`) | Browsers, Dataverse Web Resources, Vite dev proxy, or explicit `{ url, auth }` servers | Portable core: requires explicit `{ url, auth }`, has no Node.js or XRM dependency. |
+| `./dataverse.generated/xrm.js` | Power Apps model-driven forms and client scripts | Browser/XRM only (`@types/xrm` required). Exclude from backend `tsconfig.json`. |
 
 <!-- snippet: examples/start/installation.ts#install-imports -->
 ```ts
@@ -89,7 +94,7 @@ A compilation that includes those files without `@types/xrm` and the DOM library
 
 ## Check the installation
 
-The generated client is created from `createClient` with no schema argument, so a smoke test only needs the generated folder, which the [quickstart](quickstart.md) produces. The example below runs the generated `whoAmI` operation against a scripted transport. It needs no credentials and no network, so it also works in CI.
+Add `"operations": ["WhoAmI"]` to the [quickstart](quickstart.md) configuration and regenerate before running this smoke test. The portable `createClient` uses its generated schema and exposes the selected `whoAmI` operation. The example runs it against a scripted transport. It needs no credentials and no network, so it also works in CI.
 
 <!-- snippet: examples/start/installation.ts#install-smoke -->
 ```ts

@@ -1,6 +1,7 @@
+export { getServerErrorDetails, type ServerErrorDetails } from './server-error.js';
 export type { HttpRequest, HttpResponse, HttpTransport } from './transport.js';
 import type { AnyEntityDescriptorShape, ChoiceDomain, LookupFieldKeys } from './schema/types.js';
-export type { ChoiceDomain, CreateInput, EmailFacet, EntityRow, FacetTargets, Lookup, ReadFields, ResolvedLookup, RowMeta, Schema, SchemaFacets, UnscopedGuid, UpdateInput } from './schema/types.js';
+export type { BooleanManagedProperty, BooleanManagedPropertyWrite, ChoiceDomain, CreateInput, EmailFacet, EntityRow, FacetTargets, Lookup, ReadFields, ResolvedLookup, RowMeta, Schema, SchemaFacets, UnscopedGuid, UpdateInput } from './schema/types.js';
 export { createSchema } from './schema/register.js';
 export { dateOnly, instant, wallClock } from './internal/temporal.js';
 export type { AggregateBuilder, AggregateRow, ConditionalGetResult, ConditionalReadOptions, ExecutionOptions, FilterBuilder, Page, ExpandedCollection, Predicate, QueryBuilder, QueryDefinition, RecordQueryBuilder, RowOf } from './read/types.js';
@@ -660,7 +661,7 @@ export interface SafeErrorDetails {
   readonly outcome: ErrorOutcome;
   /** HTTP status Dataverse answered, present when a response head was seen. */
   readonly status?: number;
-  /** The error code from the Dataverse error body (for example `0x80060882`), kept only when it has a safe form. The server's message text is never copied. */
+  /** The error code from the Dataverse error body (for example `0x80060882`), kept only when it has a safe form. Server message text is excluded from these safe details; explicit evidence is available separately through getServerErrorDetails. */
   readonly odataCode?: string;
   /** Milliseconds the service or token endpoint asked the caller to wait, converted from `Retry-After` (seconds or an HTTP date). */
   readonly retryAfterMs?: number;

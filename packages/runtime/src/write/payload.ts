@@ -29,6 +29,8 @@ export interface PayloadPlan {
 }
 
 const GUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+const MANAGED_LOGICAL_NAME = /^[a-z_][a-z0-9_]*$/;
+const MANAGED_BOOLEAN_KEYS = new Set(['value', 'canBeChanged', 'managedPropertyLogicalName']);
 const INT32_MIN = -2_147_483_648;
 const INT32_MAX = 2_147_483_647;
 const MAX_MULTI = 150;
@@ -97,10 +99,33 @@ function choiceNumber(field: FieldView, value: unknown, name: string): number {
   return number;
 }
 
+function managedBoolean(value: unknown, name: string): string {
+  if (!plainData(value)) return invalid('PAYLOAD_VALUE_INVALID', 'Expected a BooleanManagedProperty object ({ value, canBeChanged?, managedPropertyLogicalName? }).', name);
+  for (const key of Reflect.ownKeys(value)) {
+    if (typeof key !== 'string' || !MANAGED_BOOLEAN_KEYS.has(key)) return invalid('PAYLOAD_VALUE_INVALID', 'BooleanManagedProperty contains an unsupported property.', name);
+    const own = Object.getOwnPropertyDescriptor(value, key);
+    if (!own || !('value' in own)) return invalid('PAYLOAD_VALUE_INVALID', 'BooleanManagedProperty values must be plain data properties.', name);
+  }
+  if (typeof value.value !== 'boolean') return invalid('PAYLOAD_VALUE_INVALID', 'BooleanManagedProperty requires a boolean value.', name);
+  const parts = ['"@odata.type":"Microsoft.Dynamics.CRM.BooleanManagedProperty"', `"Value":${String(value.value)}`];
+  if (value.canBeChanged !== undefined) {
+    if (typeof value.canBeChanged !== 'boolean') return invalid('PAYLOAD_VALUE_INVALID', 'BooleanManagedProperty canBeChanged must be a boolean.', name);
+    parts.push(`"CanBeChanged":${String(value.canBeChanged)}`);
+  }
+  if (value.managedPropertyLogicalName !== undefined) {
+    if (typeof value.managedPropertyLogicalName !== 'string' || value.managedPropertyLogicalName.length > 128 || !MANAGED_LOGICAL_NAME.test(value.managedPropertyLogicalName)) {
+      return invalid('PAYLOAD_VALUE_INVALID', 'BooleanManagedProperty managedPropertyLogicalName must be a valid logical name.', name);
+    }
+    parts.push(`"ManagedPropertyLogicalName":${JSON.stringify(value.managedPropertyLogicalName)}`);
+  }
+  return `{${parts.join(',')}}`;
+}
+
 function scalar(field: FieldView, value: unknown, name: string): string {
   switch (field.kind) {
     case 'string': case 'memo': return text(field, value, name);
     case 'boolean': return typeof value === 'boolean' ? String(value) : invalid('PAYLOAD_VALUE_INVALID', 'Expected a boolean.', name);
+    case 'managedboolean': return managedBoolean(value, name);
     case 'integer':
       if (!(typeof value === 'number' && Number.isSafeInteger(value) && value >= INT32_MIN && value <= INT32_MAX)) return invalid('PAYLOAD_VALUE_INVALID', 'Expected a signed 32-bit integer.', name);
       withinBounds(field, value, name);

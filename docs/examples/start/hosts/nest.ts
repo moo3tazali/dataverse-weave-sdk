@@ -1,44 +1,22 @@
-import { entraObjectId, isDataverseError, type DataverseClient, type Guid } from 'dataverse-weave';
-import { clientCredentialsAuth } from 'dataverse-weave/node';
+import { entraObjectId, getServerErrorDetails, isDataverseError, type Guid } from 'dataverse-weave';
+import { clientCredentialsAuth, fromConnectionString } from 'dataverse-weave/node';
 import { createScriptedTransport, type ScriptedResponse } from 'dataverse-weave/testing';
-import { Account, createClient, type Schema } from '../../../dataverse.generated/index.js';
+import { Account, createClient } from '../../../dataverse.generated/server.js';
 
 // #region nest-providers
-export interface DataverseSettings {
-  readonly url: string;
-  readonly tenantId: string;
-  readonly clientId: string;
-  readonly clientSecret: string;
-}
-export type AppClient = DataverseClient<Schema>;
-export const DATAVERSE_SETTINGS = Symbol('DATAVERSE_SETTINGS');
 export const DATAVERSE_CLIENT = Symbol('DATAVERSE_CLIENT');
-/** Plain objects in the shape Nest calls a factory provider: { provide, useFactory, inject }. */
-export const dataverseSettingsProvider = {
-  provide: DATAVERSE_SETTINGS,
-  useFactory: (): DataverseSettings => ({
-    url: process.env.DATAVERSE_URL ?? '',
-    tenantId: process.env.AZURE_TENANT_ID ?? '',
-    clientId: process.env.AZURE_CLIENT_ID ?? '',
-    clientSecret: process.env.AZURE_CLIENT_SECRET ?? '',
-  }),
-};
+export type DataverseWeaveClient = ReturnType<typeof createClient>;
+
+/** Plain factory provider compatible with NestJS @Module({ providers: [...], exports: [...] }). */
 export const dataverseClientProvider = {
   provide: DATAVERSE_CLIENT,
-  inject: [DATAVERSE_SETTINGS],
-  useFactory: (settings: DataverseSettings): AppClient =>
-    createClient({
-      url: settings.url,
-      auth: clientCredentialsAuth({
-        tenantId: settings.tenantId,
-        clientId: settings.clientId,
-        clientSecret: settings.clientSecret,
-      }),
-    }),
+  // Runs once for the default singleton scope; reads DATAVERSE_CONNECTION from process.env at startup.
+  useFactory: (): DataverseWeaveClient => createClient(),
 };
+
 /** The object you pass to Nest's @Module(...) decorator. */
 export const dataverseModuleMetadata = {
-  providers: [dataverseSettingsProvider, dataverseClientProvider],
+  providers: [dataverseClientProvider],
   exports: [DATAVERSE_CLIENT],
 };
 // #endregion nest-providers
@@ -46,7 +24,7 @@ export const dataverseModuleMetadata = {
 // #region nest-service
 /** In Nest, mark the constructor parameter with @Inject(DATAVERSE_CLIENT). */
 export class AccountsService {
-  constructor(private readonly client: AppClient) {}
+  constructor(private readonly client: DataverseWeaveClient) {}
   async names(): Promise<readonly (string | null)[]> {
     const page = await this.client.entity(Account).query((q) => q.select('name').orderBy('name').pageSize(50));
     return page.items.map((row) => row.name);
@@ -58,6 +36,47 @@ export class AccountsService {
   }
 }
 // #endregion nest-service
+
+// #region nest-health
+/** Optional OnModuleInit check: verifies credentials and permissions against Dataverse before accepting traffic. */
+export class DataverseHealthCheck {
+  constructor(private readonly client: DataverseWeaveClient) {}
+  async onModuleInit(): Promise<void> {
+    await this.client.operations.whoAmI();
+  }
+}
+// #endregion nest-health
+
+// #region nest-advanced-providers
+export interface DataverseSettings {
+  readonly url: string;
+  readonly tenantId: string;
+  readonly clientId: string;
+  readonly clientSecret: string;
+}
+/** Advanced override when connecting to multiple environments or passing values from a custom ConfigService. */
+export function createExplicitNestProvider(token: symbol, settings: DataverseSettings) {
+  return {
+    provide: token,
+    useFactory: (): DataverseWeaveClient =>
+      createClient({
+        url: settings.url,
+        auth: clientCredentialsAuth({
+          tenantId: settings.tenantId,
+          clientId: settings.clientId,
+          clientSecret: settings.clientSecret,
+        }),
+      }),
+  };
+}
+/** Alternative when reading a connection string from Nest ConfigService under a custom key. */
+export function createConnectionStringProvider(token: symbol, connectionString: string | undefined) {
+  return {
+    provide: token,
+    useFactory: (): DataverseWeaveClient => createClient({ ...fromConnectionString(connectionString) }),
+  };
+}
+// #endregion nest-advanced-providers
 
 // #region nest-failure
 export interface HttpFailure {
@@ -94,7 +113,7 @@ export class DataverseShutdown {
     this.controller.abort();
   }
 }
-export async function renameUnlessStopping(client: AppClient, shutdown: DataverseShutdown, id: Guid<'account'>) {
+export async function renameUnlessStopping(client: DataverseWeaveClient, shutdown: DataverseShutdown, id: Guid<'account'>) {
   try {
     return await client.entity(Account).update(id, { name: 'Renamed' }, { signal: shutdown.signal });
   } catch (error) {
@@ -120,3 +139,21 @@ export function scriptedClientProvider(responses: readonly ScriptedResponse[]) {
   };
 }
 // #endregion nest-testing
+
+// #region nest-error-boundary
+import { HttpException } from '@nestjs/common';
+/** Application-owned policy: only approved text can cross the API boundary. */
+export function mapErrorForHttp(error: unknown, approved: ReadonlySet<string>): { status: number; message: string } {
+  // Log only verified SDK-safe fields; do not log arbitrary exceptions or server evidence.
+  if (isDataverseError(error) && error.details.outcome === 'failed') {
+    const message = getServerErrorDetails(error)?.message;
+    if (message !== undefined && approved.has(message)) return { status: 400, message };
+  }
+  return { status: 500, message: 'The request could not be completed.' };
+}
+/** Call from a Nest exception filter after writing any safe diagnostic. */
+export function throwMappedHttpError(error: unknown, approved: ReadonlySet<string>): never {
+  const body = mapErrorForHttp(error, approved);
+  throw new HttpException(body.message, body.status);
+}
+// #endregion nest-error-boundary

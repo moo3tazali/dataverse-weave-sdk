@@ -14,7 +14,7 @@
     "typecheck:codegen": "node node_modules/typescript/bin/tsc -p tsconfig.codegen.json --pretty false",
     "api:extract": "node scripts/api-extractor.mjs",
     "api:check": "node scripts/api-extractor.mjs --check",
-    "test": "vitest run packages/codegen/test probes/p8/hardening.test.ts probes/p8/security-token-redaction.test.ts probes/transport/bounded.test.ts probes/transport/local-http.test.ts",
+    "test": "vitest run packages/codegen/test probes/p8/advisory-policy.test.ts probes/p8/hardening.test.ts probes/p8/security-token-redaction.test.ts probes/transport/bounded.test.ts probes/transport/local-http.test.ts",
     "docs:api": "typedoc",
     "changeset": "changeset"
   },
@@ -24,6 +24,7 @@
     "@types/node": "26.6.4",
     "@types/xrm": "9.0.97",
     "esbuild": "0.28.2",
+    "semver": "7.8.5",
     "typedoc": "0.28.20",
     "typescript": "5.8.3",
     "vite": "8.3.6",
@@ -31,7 +32,7 @@
   },
   "overrides": {
     "@microsoft/api-extractor": {
-      "minimatch": "11.0.4"
+      "minimatch": "11.0.10"
     }
   },
   "engines": {

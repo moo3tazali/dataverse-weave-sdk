@@ -122,6 +122,14 @@
     "lossless-json": "4.3.1"
   },
   "license": "Apache-2.0",
+  "author": "Moataz Ali",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/moo3tazali/dataverse-weave-sdk.git",
+    "directory": "packages/runtime"
+  },
+  "homepage": "https://github.com/moo3tazali/dataverse-weave-sdk#readme",
+  "bugs": "https://github.com/moo3tazali/dataverse-weave-sdk/issues",
   "description": "Typed, tree-shakeable client for the Microsoft Dataverse Web API, batch, FetchXML, operations and model-driven form (XRM) helpers",
   "keywords": [
     "dataverse",

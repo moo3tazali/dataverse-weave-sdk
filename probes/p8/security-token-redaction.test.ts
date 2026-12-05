@@ -1,6 +1,6 @@
 import { inspect } from 'node:util';
 import { describe, expect, it } from 'vitest';
-import { createDataverseClient, isDataverseError, type HttpRequest, type HttpResponse, type HttpTransport, type SafeDiagnosticEvent } from '../../packages/runtime/src/index.js';
+import { createDataverseClient, getServerErrorDetails, isDataverseError, type HttpRequest, type HttpResponse, type HttpTransport, type SafeDiagnosticEvent } from '../../packages/runtime/src/index.js';
 
 // P8 security review: a bearer token must never surface in an error message, error details, JSON of an error, a diagnostic event or a URL.
 const ORIGIN = 'https://example.crm.dynamics.com';
@@ -36,6 +36,23 @@ function renderings(failure: unknown): string[] {
 const expectClean = (failure: unknown) => { for (const text of renderings(failure)) expect(text).not.toContain(TOKEN); };
 
 describe('P8 security: token redaction', () => {
+  it('omits a Retry-After hint that echoes the bearer token', async () => {
+    const token = '123456789';
+    const { client, events } = rig({ status: 429, headers: { 'retry-after': token }, bodyText: '{"error":{"message":"throttled"}}' }, { getToken: async () => token });
+    const error = await client.raw.request({ method: 'GET', path: 'accounts' }).catch((caught: unknown) => caught);
+    expect((error as { details: { retryAfterMs?: number } }).details.retryAfterMs).toBeUndefined();
+    expect(JSON.stringify(error)).not.toContain(token);
+    expect(JSON.stringify(events)).not.toContain(token);
+  });
+
+  it('never exposes a bearer token echoed in a correlation header', async () => {
+    const token = 'abcdef' + '0123456789';
+    const { client, events } = rig({ status: 400, headers: { req_id: token }, bodyText: '{"error":{"message":"refused"}}' }, { getToken: async () => token });
+    const error = await client.raw.request({ method: 'GET', path: 'accounts' }).catch((caught: unknown) => caught);
+    expect(JSON.stringify(error)).not.toContain(token);
+    expect(JSON.stringify(events)).not.toContain(token);
+  });
+
   it('sends the token only in the Authorization header, never in a URL or another header', async () => {
     const { client, requests } = rig({ body: undefined, bodyText: '{"value":[]}' } as never);
     await client.raw.request({ method: 'GET', path: 'accounts', query: { $top: 1 } });
@@ -57,6 +74,7 @@ describe('P8 security: token redaction', () => {
     const failure = await client.raw.request({ method: 'GET', path: `accounts(${GUID})` }).catch((error: unknown) => error);
     expect(isDataverseError(failure)).toBe(true);
     expectClean(failure);
+    expect(String(JSON.stringify(getServerErrorDetails(failure)))).not.toContain(TOKEN);
     expect(JSON.stringify(events)).not.toContain(TOKEN);
   });
 

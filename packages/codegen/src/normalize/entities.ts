@@ -26,6 +26,12 @@ function mapKind(attribute: RawAttribute): Mapped {
     if (attribute.typeName === 'ImageType') return { kind: 'image' };
     return { diagnostic: 'unsupported-attribute-type' };
   }
+  if (attribute.attributeType === 'ManagedProperty') {
+    if ((attribute.typeName === undefined || attribute.typeName === 'ManagedPropertyType') && attribute.managedPropertyValueType === 'Boolean') {
+      return { kind: 'managedboolean' };
+    }
+    return { diagnostic: 'unsupported-attribute-type' };
+  }
   const kind = SIMPLE_KINDS[attribute.attributeType];
   return kind === undefined ? { diagnostic: 'unsupported-attribute-type' } : { kind };
 }
@@ -35,6 +41,12 @@ function mapKind(attribute: RawAttribute): Mapped {
 const SOURCES = ['simple', 'calculated', 'rollup', 'calculated', 'calculated'] as const;
 const SERVER_COMPUTED_TYPES = new Set<number>([3, 4]);
 const BOUNDED = new Set<FieldKind>(['integer', 'double', 'bigint', 'decimal', 'money']);
+/** Field kinds that expose an OData-filterable column in the Dataverse Web API (binary file/image columns are not filterable). */
+const FILTERABLE_KINDS: ReadonlySet<FieldKind> = new Set<FieldKind>([
+  'string', 'memo', 'boolean', 'managedboolean',
+  'integer', 'double', 'bigint', 'decimal', 'money',
+  'datetime', 'guid', 'choice', 'multichoice', 'lookup',
+]);
 const RESERVED_KEY = '__proto__';
 
 /**
@@ -152,7 +164,8 @@ function normalizeAttribute(entity: RawEntity, raw: RawAttribute, context: Conte
   const polymorphic = kind === 'lookup' && (targets?.length ?? 0) > 1;
   const writable = create || update;
   const required = create && systemRequired && !PLATFORM_DEFAULTED.has(raw.attributeType);
-  const clearable = writable && !systemRequired && !polymorphic && kind !== 'file' && kind !== 'image';
+  const clearable = writable && !systemRequired && !polymorphic && kind !== 'file' && kind !== 'image' && kind !== 'managedboolean';
+  const filter = raw.validForRead && raw.validForOData !== false && FILTERABLE_KINDS.has(kind);
   let precision: number | undefined;
   if (kind === 'decimal' || (kind === 'money' && raw.precisionSource === 0)) precision = raw.precision;
   // Money PrecisionSource: 0 attribute, 1 organization pricing precision, 2 currency (Microsoft Learn, MoneyAttributeMetadata). Another value is not guessed at.
@@ -172,7 +185,7 @@ function normalizeAttribute(entity: RawEntity, raw: RawAttribute, context: Conte
     update,
     required,
     clearable,
-    filter: raw.validForAdvancedFind,
+    filter,
     ...((kind === 'string' || kind === 'memo') && raw.maxLength !== undefined ? { maxLength: raw.maxLength } : {}),
     ...(precision === undefined ? {} : { precision }),
     ...(precisionSource === undefined ? {} : { precisionSource }),

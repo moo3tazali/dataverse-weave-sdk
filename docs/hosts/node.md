@@ -1,93 +1,56 @@
 # Node.js
 
-Use this guide for any long-running or short-lived Node.js process that talks to Dataverse with its own identity: a service, a job, a script or a serverless function. The pattern is the same in all of them. Your application reads its configuration, `clientCredentialsAuth` from `dataverse-weave/node` turns an app registration into bearer tokens, and the generated `createClient` binds those tokens to your typed schema.
+Use this guide for any long-running or short-lived Node.js process that talks to Dataverse with its own identity: a service, a job, a script or a serverless function. Import `createClient` from your generated `./dataverse.generated/server.js` entry point, provide one connection string environment variable (`DATAVERSE_CONNECTION` by default), and the SDK handles URL parsing, `clientCredentialsAuth`, lazy token acquisition, caching, and renewal for you.
 
 ## What to use and why
 
-Use `clientCredentialsAuth` for the normal backend case. It posts the OAuth 2.0 client-credentials request with the platform's native `fetch`, keeps tokens in private memory, renews them before they expire, and shares one in-flight acquisition between concurrent callers. You do not need MSAL or any Azure library for this flow. The [Microsoft identity platform describes the protocol](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-client-creds-grant-flow) and recommends MSAL where possible. This SDK implements only this narrow flow itself, and keeps other credentials (managed identity, certificates, federated identity) behind [`fromTokenCredential`](../guides/authentication.md).
+For the standard Node.js path, use `./dataverse.generated/server.js`. With no arguments, `createClient()` calls `resolveServerConnection` from `dataverse-weave/node` against the variable named in `dataverse.config.json` (`connection.fromEnv`, defaulting to `DATAVERSE_CONNECTION`), parses it with `fromConnectionString`, and wires `clientCredentialsAuth` automatically. You do not need MSAL, four separate Azure variables, or manual auth wiring.
+
+Under the hood, `clientCredentialsAuth` posts the OAuth 2.0 client-credentials request with the platform's native `fetch`, keeps tokens in private memory, renews them before they expire, and shares one in-flight acquisition between concurrent callers. The [Microsoft identity platform describes the protocol](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-client-creds-grant-flow) and recommends MSAL where possible. This SDK implements only this narrow flow itself, and keeps other credentials (managed identity, certificates, federated identity) behind [`fromTokenCredential`](../guides/authentication.md).
 
 Dataverse needs two things before the first call works. The app registration needs a client secret, and an application user for that registration must exist in the environment with a security role. Microsoft's [server-to-server authentication guide](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/build-web-applications-server-server-s2s-authentication) and [application user guide](https://learn.microsoft.com/en-us/power-platform/admin/manage-application-users) walk through both.
 
-## Configuration stays in your application
+## One connection variable (`DATAVERSE_CONNECTION`)
 
-The runtime package never reads `process.env`, with one exception: `resolveServerConnection` in `dataverse-weave/node` reads exactly one named connection variable, at call time, when a generated server `createClient` receives neither `url` nor `auth`. Generated code never contains tenant, client or secret values, only that variable's name. (The `dvwe` command line reads only the environment variables its configuration names, at development time.) Read your own configuration, validate it, and pass plain values in.
+Generated code never embeds tenant, client, or secret values—only the environment variable name configured by `connection.fromEnv` in `dataverse.config.json` (default: `"DATAVERSE_CONNECTION"`). To use a custom variable name (for example `"CRM_PRIMARY_CONNECTION"`), set `"connection": { "fromEnv": "CRM_PRIMARY_CONNECTION" }` in `dataverse.config.json` and re-run `dvwe generate`.
 
-<!-- snippet: examples/start/hosts/node.ts#node-settings -->
-```ts
-export interface DataverseSettings {
-  readonly url: string;
-  readonly tenantId: string;
-  readonly clientId: string;
-  readonly clientSecret: string;
-}
-/** Configuration belongs to the application. The SDK never reads process.env, except resolveServerConnection in dataverse-weave/node for a generated server createClient given neither url nor auth. */
-export function readSettings(env: Readonly<Record<string, string | undefined>>): DataverseSettings {
-  const required = (name: string): string => {
-    const value = env[name];
-    if (value === undefined || value === '') throw new Error(`Set ${name} before starting the service.`);
-    return value;
-  };
-  return {
-    url: required('DATAVERSE_URL'),
-    tenantId: required('AZURE_TENANT_ID'),
-    clientId: required('AZURE_CLIENT_ID'),
-    clientSecret: required('AZURE_CLIENT_SECRET'),
-  };
-}
+The runtime package never reads `process.env`, except `resolveServerConnection` in `dataverse-weave/node` reading that single connection variable at call time when generated `server.ts` `createClient` receives neither `url` nor `auth`. Likewise, the SDK does **not** load `.env` files automatically. Your runtime environment, framework, deployment secret store, or Node's `--env-file` flag must populate `process.env` before `createClient()` runs:
+
+```sh
+# Local development with Node.js 22+
+node --env-file=.env ./dist/server.js
 ```
 
-Load the values from your secret manager or your platform's secret store rather than from a committed file. The secret is copied privately into the provider closure and never appears in errors, diagnostics or the client object.
+In production, bind `DATAVERSE_CONNECTION` from your deployment secret store (Kubernetes secret, Azure Key Vault reference, Cloud Run/Container App secret, or systemd `EnvironmentFile`). Never commit `.env` files containing real secrets.
 
-## Create the client once
+## Create one singleton client per process
 
 <!-- snippet: examples/start/hosts/node.ts#node-client -->
 ```ts
-export function createNodeClient(settings: DataverseSettings) {
-  const auth = clientCredentialsAuth({
-    tenantId: settings.tenantId,
-    clientId: settings.clientId,
-    clientSecret: settings.clientSecret,
-  });
-  return createClient({ url: settings.url, auth });
-}
+/** Reads DATAVERSE_CONNECTION at call time, acquires tokens lazily on the first request, and caches them for the client lifetime. */
+export const client = createClient();
+
+/** Optional runtime settings combine cleanly with the environment connection variable. */
+export const tunedTimeoutClient = createClient({ timeoutMs: 30_000 });
 ```
 
-`clientCredentialsAuth` validates its input immediately. A malformed tenant, a client id that is not a GUID, an empty secret, or an authority that is not a plain HTTPS origin throws a `DataverseError` with code `AUTH_CONFIG_INVALID` before any network use. The tenant must be a GUID or a domain name; `common`, `organizations` and `consumers` are rejected. Treat the provider and the client as application singletons: the token cache and the single-flight state live inside the provider instance, so creating one per request defeats both.
+Calling `createClient()` performs no network calls. It reads `process.env[envVarName]` synchronously and prepares the client:
 
-Create one long-lived client per application or process and reuse it for every request. Each server `createClient` call builds its own token provider and cache, including the generated form that reads the connection variable, so calling it per request discards the token cache and sends a token request for every call. Do not add a credential cache of your own around it.
+- **Lazy token acquisition:** The first Dataverse request acquires an access token; startup succeeds offline once config validates.
+- **Token caching and refresh:** Each client instance owns a single token cache and single-flight refresh state inside its `clientCredentialsAuth` closure, renewing tokens automatically before expiry. Keep one singleton client per process—calling `createClient()` inside a request handler discards the token cache on every request.
+- **Runtime options:** Passing non-connection options such as `createClient({ timeoutMs: 30_000 })`, `retry`, or `diagnostics` still resolves `url` and `auth` from `DATAVERSE_CONNECTION`.
+- **Partial override rejection:** Passing `{ url }` without `auth`, or `{ auth }` without `url`, throws `CONFIG_INVALID` synchronously. Explicit and environment-derived credentials are never mixed silently.
 
-The package works from ES modules and from CommonJS (`require('dataverse-weave/node')`). The generated folder is plain TypeScript that your own build compiles. A CommonJS application can compile it to CommonJS, and an ES module application should keep the `.js` import specifiers the generator writes.
+The package works from ES modules and from CommonJS (`require('./dataverse.generated/server.cjs')` or transpiled output, and `require('dataverse-weave/node')`). Generated files use `.js` specifiers compatible with NodeNext TypeScript and ESM.
 
 ## Tuning and per-request options
 
-Defaults suit most services: a 30 second request timeout, a 10 second token deadline, a 16 MiB response limit and up to three attempts for safe reads. Lower them when your own deadlines are shorter. `refreshBeforeExpiryMs` and `timeoutMs` on the provider are validated integers, and `authorityHost` and `scope` exist for sovereign or alias deployments; an explicit `scope` must be a single HTTPS `/.default` resource and replaces the default rather than adding to it.
-
-<!-- snippet: examples/start/hosts/node.ts#node-tuned -->
-```ts
-export function createTunedClient(settings: DataverseSettings, log: (event: SafeDiagnosticEvent) => void) {
-  const auth = clientCredentialsAuth({
-    tenantId: settings.tenantId,
-    clientId: settings.clientId,
-    clientSecret: settings.clientSecret,
-    timeoutMs: 5_000, // token endpoint deadline, 1 to 120000
-    refreshBeforeExpiryMs: 120_000, // renew early, 0 to 300000
-  });
-  return createClient({
-    url: settings.url,
-    auth,
-    timeoutMs: 20_000, // per Dataverse request
-    retry: { maxAttempts: 2 }, // safe reads only; writes are never retried by the SDK
-    diagnostics: log, // redacted events: no tokens, bodies, URLs or identifiers
-  });
-}
-```
-
-Individual calls take a standard `AbortSignal` and their own timeout. Cancelling stops your wait. If the request had already been sent, the outcome is `unknown`, because cancelling locally does not undo a write on the server. See [cancellation](../guides/cancellation.md).
+Defaults suit most services: a 30 second request timeout, a 10 second token deadline, a 16 MiB response limit and up to three attempts for safe reads. Lower them when your own deadlines are shorter. Pass per-request options such as `AbortSignal` and `timeoutMs` directly on entity or operation calls. Cancelling stops your wait; if the request had already been sent, the outcome is `unknown`, because cancelling locally does not undo a write on the server. See [cancellation](../guides/cancellation.md).
 
 <!-- snippet: examples/start/hosts/node.ts#node-request-options -->
 ```ts
-export async function namesWithinDeadline(client: ReturnType<typeof createNodeClient>, signal: AbortSignal) {
-  const page = await client.entity(Account).query((q) => q.select('name').pageSize(50), { signal, timeoutMs: 8_000 });
+export async function namesWithinDeadline(appClient: ReturnType<typeof createClient>, signal: AbortSignal) {
+  const page = await appClient.entity(Account).query((q) => q.select('name').pageSize(50), { signal, timeoutMs: 8_000 });
   return page.items.map((row) => row.name);
 }
 ```
@@ -96,22 +59,23 @@ The `diagnostics` callback receives redacted events only: method, duration, stat
 
 ## Failure and recovery
 
-A connection check at startup is the cheapest way to separate configuration problems from outages. `whoAmI` is a generated operation, so it needs no table. The function below turns each class of failure into an action instead of a stack trace.
+A missing or malformed `DATAVERSE_CONNECTION` throws a synchronous `DataverseError` with `code: 'CONFIG_INVALID'` at `createClient()` time. For live readiness diagnostics after startup, `whoAmI` is a generated operation that checks credentials and Dataverse application user roles without touching a table:
 
 <!-- snippet: examples/start/hosts/node.ts#node-failure -->
 ```ts
 export type StartupCheck =
   | { readonly ok: true; readonly userId: string }
   | { readonly ok: false; readonly action: 'fix-configuration' | 'wait-then-retry' | 'check-permissions' | 'investigate'; readonly detail: string };
-export async function checkConnection(settings: DataverseSettings): Promise<StartupCheck> {
+export async function checkConnection(): Promise<StartupCheck> {
   try {
-    const client = createNodeClient(settings); // throws AUTH_CONFIG_INVALID before any network use
-    const who = await client.operations.whoAmI();
+    // Throws CONFIG_INVALID synchronously when the connection variable is missing or malformed.
+    const appClient = createClient();
+    const who = await appClient.operations.whoAmI();
     return { ok: true, userId: who.UserId };
   } catch (error) {
     if (!isDataverseError(error)) throw error;
     const { kind, code, status, retryAfterMs } = error.details;
-    if (code === 'AUTH_CONFIG_INVALID' || code === 'CONFIG_INVALID_URL') {
+    if (code === 'CONFIG_INVALID' || code === 'AUTH_CONFIG_INVALID' || code === 'CONFIG_INVALID_URL') {
       return { ok: false, action: 'fix-configuration', detail: code };
     }
     if (code === 'AUTH_CREDENTIALS_REJECTED' || code === 'AUTH_AUTHORITY_REJECTED') {
@@ -128,6 +92,46 @@ export async function checkConnection(settings: DataverseSettings): Promise<Star
     }
     return { ok: false, action: 'investigate', detail: `${kind}/${code}` };
   }
+}
+```
+
+## Advanced: explicit overrides, tuning, and managed identity
+
+When you load individual settings from a secret SDK, target multiple Dataverse environments, or customize `timeoutMs`/`refreshBeforeExpiryMs` on `clientCredentialsAuth`, supply both `url` and `auth` together (either to `server.js` or portable `client.js`). When both are supplied, environment variables are never consulted:
+
+<!-- snippet: examples/start/hosts/node.ts#node-settings -->
+```ts
+export interface DataverseSettings {
+  readonly url: string;
+  readonly tenantId: string;
+  readonly clientId: string;
+  readonly clientSecret: string;
+}
+/** Explicit overrides stay available when you load secrets from a secret manager or connect to multiple environments. */
+export function createExplicitNodeClient(settings: DataverseSettings, log?: (event: SafeDiagnosticEvent) => void) {
+  const auth = clientCredentialsAuth({
+    tenantId: settings.tenantId,
+    clientId: settings.clientId,
+    clientSecret: settings.clientSecret,
+    timeoutMs: 5_000, // token endpoint deadline, 1 to 120000
+    refreshBeforeExpiryMs: 120_000, // renew early, 0 to 300000
+  });
+  return createClient({
+    url: settings.url,
+    auth, // url and auth are passed together; environment variables are never read
+    timeoutMs: 20_000, // per Dataverse request
+    retry: { maxAttempts: 2 }, // safe reads only; writes are never retried by the SDK
+    ...(log ? { diagnostics: log } : {}), // redacted events: no tokens, bodies, URLs or identifiers
+  });
+}
+```
+
+`clientCredentialsAuth` validates its input immediately (`AUTH_CONFIG_INVALID` for non-GUID client IDs, invalid tenants such as `common`, empty secrets, or non-HTTPS authorities). For Azure Managed Identity or `@azure/identity` credentials, wrap them with `fromTokenCredential`:
+
+<!-- snippet: examples/start/hosts/node.ts#node-managed-identity -->
+```ts
+export function createManagedIdentityClient(url: string, credential: TokenCredentialLike) {
+  return createClient({ url, auth: fromTokenCredential(credential) });
 }
 ```
 

@@ -12,7 +12,7 @@ export interface WireAttribute {
   schemaName?: string; custom?: boolean;
   type: string;
   typeName?: string;
-  read?: boolean; create?: boolean; update?: boolean; advancedFind?: boolean;
+  read?: boolean; create?: boolean; update?: boolean; advancedFind?: boolean; validForOData?: boolean;
   required?: string;
   attributeOf?: string;
   sourceType?: number;
@@ -24,6 +24,8 @@ export interface WireAttribute {
   min?: WireBound; max?: WireBound;
   /** Image columns: CanStoreFullImage (default true) and IsPrimaryImage (default false). */
   full?: boolean | null; primaryImage?: boolean | null;
+  /** ManagedProperty columns: ValueAttributeTypeCode (default null so unconfigured fixtures stay opaque). */
+  managedPropertyValueType?: string | null;
   behavior?: string;
   targets?: string[];
   options?: { name?: string; isGlobal: boolean; items: WireOption[] };
@@ -68,6 +70,7 @@ function baseAttribute(attribute: WireAttribute) {
     IsValidForCreate: attribute.create ?? true,
     IsValidForUpdate: attribute.update ?? true,
     IsValidForAdvancedFind: { Value: attribute.advancedFind ?? true, CanBeChanged: false },
+    IsValidODataAttribute: attribute.validForOData ?? true,
     RequiredLevel: { Value: attribute.required ?? 'None' },
     AttributeOf: attribute.attributeOf ?? null,
     SourceType: attribute.sourceType ?? null,
@@ -169,6 +172,7 @@ export function tenantTransport(tenant: Tenant, options: TransportOptions = {}):
           else if (type === 'MoneyAttributeMetadata' && attribute.type === 'Money') { row.Precision = attribute.precision ?? 2; row.PrecisionSource = attribute.precisionSource ?? 2; row.MinValue = bound(attribute.min, DEFAULT_BOUNDS.Money![0]); row.MaxValue = bound(attribute.max, DEFAULT_BOUNDS.Money![1]); }
           else if (['IntegerAttributeMetadata', 'BigIntAttributeMetadata', 'DoubleAttributeMetadata'].includes(type) && type === `${attribute.type}AttributeMetadata`) { row.MinValue = bound(attribute.min, DEFAULT_BOUNDS[attribute.type]![0]); row.MaxValue = bound(attribute.max, DEFAULT_BOUNDS[attribute.type]![1]); }
           else if (type === 'ImageAttributeMetadata' && attribute.type === 'Virtual' && attribute.typeName === 'ImageType') { row.CanStoreFullImage = attribute.full === undefined ? true : attribute.full; row.IsPrimaryImage = attribute.primaryImage === undefined ? false : attribute.primaryImage; }
+          else if (type === 'ManagedPropertyAttributeMetadata' && attribute.type === 'ManagedProperty') row.ValueAttributeTypeCode = attribute.managedPropertyValueType ?? null;
           else if (type === 'DateTimeAttributeMetadata' && attribute.type === 'DateTime') row.DateTimeBehavior = attribute.behavior === undefined ? null : { Value: attribute.behavior };
           else if (type === 'LookupAttributeMetadata' && ['Lookup', 'Customer', 'Owner', 'PartyList'].includes(attribute.type)) row.Targets = attribute.targets ?? [];
           else if (attribute.options && ((type === 'PicklistAttributeMetadata' && attribute.type === 'Picklist') || (type === 'StateAttributeMetadata' && attribute.type === 'State') || (type === 'StatusAttributeMetadata' && attribute.type === 'Status') || (type === 'MultiSelectPicklistAttributeMetadata' && attribute.typeName === 'MultiSelectPicklistType'))) row.OptionSet = optionSet(attribute.options);

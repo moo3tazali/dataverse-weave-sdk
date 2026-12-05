@@ -58,6 +58,15 @@ export function whereToLook(code: string): string {
 
 ## Setup and configuration
 
+### `CONFIG_INVALID` from a generated server client (`DATAVERSE_CONNECTION`)
+
+Cause: one of three configuration mistakes occurred when calling `createClient()` from `./dataverse.generated/server.js`:
+1. The environment variable configured in `connection.fromEnv` (`DATAVERSE_CONNECTION` by default) is unset or empty—often because a `.env` file was not loaded into `process.env` before `createClient()` ran (the SDK never reads `.env` files automatically).
+2. The connection string violates the grammar (missing `Url`, `AuthType=ClientSecret`, `TenantId`, `ClientId`, or `ClientSecret`, duplicate/unknown keys, or invalid quoting).
+3. You passed a partial explicit connection: `{ url }` without `auth`, or `{ auth }` without `url`. Explicit overrides must provide both `url` and `auth` so environment credentials are never mixed silently.
+
+Fix: set the full `DATAVERSE_CONNECTION` value before startup (for example `node --env-file=.env app.js`, NestJS `ConfigModule` loaded before `DataverseModule`, or your platform secret store), pass `{ timeoutMs }` without `url`/`auth`, or pass both `url` and `auth` together. See [Node.js](../hosts/node.md) and [Authentication](authentication.md).
+
 ### `CONFIG_INVALID_URL` when creating the client
 
 Cause: the organization URL must be an HTTPS origin and nothing more. A path (`/api/data`), a query string, a user name or an insecure scheme is rejected before anything is sent.

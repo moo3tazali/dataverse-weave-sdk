@@ -448,11 +448,13 @@ jobs:
           console.log(`PASS privacy/secret scan across ${scannedFiles} workspace and tarball files (0 findings)`);
           JS
 
-      - name: Advisory audit (production and dev lockfile, read-only)
+      - name: Advisory audit (production strict, full graph policy-aware, read-only)
         if: ${{ !cancelled() }}
+        shell: bash
         run: |
+          set -euo pipefail
           npm audit --omit=dev --audit-level=low
-          npm audit --audit-level=high
+          node scripts/audit-policy.mjs
 
       - name: Record CI scope (not release certification)
         if: ${{ always() && !cancelled() }}
@@ -460,7 +462,7 @@ jobs:
         run: |
           {
             echo "### Standalone Public SDK CI Scope"
-            echo "- Verified on standalone root layout: build, typecheck, api:check (9 entrypoints), standalone npm test, npm pack, tarball structure, dvwe CLI & ESM/CJS consumer smoke, exported docs/snippets/XRM rows, workspace/tarball secret scan, and npm audit."
+            echo "- Verified on standalone root layout: build, typecheck, api:check (9 entrypoints), standalone npm test, npm pack, tarball structure, dvwe CLI & ESM/CJS consumer smoke, exported docs/snippets/XRM rows, workspace/tarball secret scan, and npm audit + policy-aware advisory audit (accepted risks listed)."
             echo "- **Not covered here (separate release gates required):** pinned Gitleaks/OSV security admission, packed-consumer bundler/Nest/Vite/XRM fixtures, bundle size ceilings, 4-version TypeScript compiler matrix, canonical Windows compiler performance, and live Dataverse/XRM validation."
           } >> "$GITHUB_STEP_SUMMARY"
 

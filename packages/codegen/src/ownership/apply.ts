@@ -15,7 +15,49 @@ import { LOCK_NAME } from './manifest.js';
 export type FaultHook = (point: string) => void;
 export class SimulatedCrash extends Error { override readonly name = 'SimulatedCrash'; }
 
-export interface ApplyOptions { readonly fault?: FaultHook }
+export interface ApplyOptions {
+  readonly fault?: FaultHook;
+  /** Internal seams for deterministic fault-injection testing; production callers omit these. */
+  readonly rename?: typeof rename;
+  readonly sleep?: (ms: number) => Promise<void>;
+  readonly platform?: NodeJS.Platform;
+}
+
+const WIN32_TRANSIENT_RENAME_DELAYS_MS = [15, 30, 60, 120, 200] as const;
+const TRANSIENT_WIN32_RENAME_CODES = new Set(['EPERM', 'EBUSY']);
+
+function isTransientWin32RenameError(error: unknown, platform: NodeJS.Platform): boolean {
+  if (platform !== 'win32' || !error || typeof error !== 'object') return false;
+  const code = (error as NodeJS.ErrnoException).code;
+  return typeof code === 'string' && TRANSIENT_WIN32_RENAME_CODES.has(code);
+}
+
+function defaultSleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Replaces one owned destination atomically from its staged temp file. Re-verifies root ancestry and link safety before every
+ * attempt and retries only bounded transient win32 EPERM/EBUSY contention from antivirus/indexer handle holds.
+ */
+async function replaceFile(roots: Roots, root: string, temp: string, dest: string, options: ApplyOptions): Promise<void> {
+  const renameFn = options.rename ?? rename;
+  const sleepFn = options.sleep ?? defaultSleep;
+  const platform = options.platform ?? process.platform;
+  for (let attempt = 0; ; attempt += 1) {
+    await assertSafeAncestry(roots.workspace, root, dest);
+    if ((await entryKind(dest)) === 'link') throw fail('filesystem', 'CODEGEN_PATH_UNSAFE', 'A generated file became a link during generation.');
+    if ((await entryKind(temp)) === 'link') throw fail('filesystem', 'CODEGEN_PATH_UNSAFE', 'A staged file became a link during generation.');
+    try {
+      await renameFn(temp, dest);
+      return;
+    } catch (error) {
+      const delay = WIN32_TRANSIENT_RENAME_DELAYS_MS[attempt];
+      if (delay === undefined || !isTransientWin32RenameError(error, platform)) throw error;
+      await sleepFn(delay);
+    }
+  }
+}
 
 interface Staged { readonly dest: string; readonly temp: string; readonly root: string; readonly label: string }
 
@@ -155,9 +197,7 @@ export async function applyGeneration(roots: Roots, desired: DesiredState, optio
     const source = staged.filter((item) => item.root === roots.output && item.dest !== manifestDest);
     mutated = true;
     for (const [index, item] of source.entries()) {
-      await assertSafeAncestry(roots.workspace, item.root, item.dest);
-      if ((await entryKind(item.dest)) === 'link') throw fail('filesystem', 'CODEGEN_PATH_UNSAFE', 'A generated file became a link during generation.');
-      await rename(item.temp, item.dest);
+      await replaceFile(roots, item.root, item.temp, item.dest, options);
       fault(`after-source-replace:${index}`);
     }
     for (const change of deletes) {
@@ -167,14 +207,12 @@ export async function applyGeneration(roots: Roots, desired: DesiredState, optio
     }
     fault('after-prune');
     for (const item of staged.filter((entry) => entry.root === roots.state)) {
-      await assertSafeAncestry(roots.workspace, item.root, item.dest);
-      await rename(item.temp, item.dest);
+      await replaceFile(roots, item.root, item.temp, item.dest, options);
       fault(`after-state-replace:${path.basename(item.dest)}`);
     }
     fault('before-manifest');
     const manifestStage = staged.find((item) => item.dest === manifestDest) as Staged;
-    await assertSafeAncestry(roots.workspace, roots.output, manifestDest);
-    await rename(manifestStage.temp, manifestDest);
+    await replaceFile(roots, roots.output, manifestStage.temp, manifestDest, options);
     await syncDirectory(roots.output);
     fault('after-manifest');
     await assertRootChain(roots.workspace, roots.state);

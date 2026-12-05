@@ -26,9 +26,9 @@ export const IR_LIMITS = Object.freeze({
 });
 
 export type FieldKind =
-  | 'string' | 'memo' | 'boolean' | 'integer' | 'double' | 'bigint' | 'decimal' | 'money'
+  | 'string' | 'memo' | 'boolean' | 'managedboolean' | 'integer' | 'double' | 'bigint' | 'decimal' | 'money'
   | 'datetime' | 'guid' | 'choice' | 'multichoice' | 'lookup' | 'file' | 'image';
-export const FIELD_KINDS: ReadonlySet<string> = new Set<FieldKind>(['string', 'memo', 'boolean', 'integer', 'double', 'bigint', 'decimal', 'money', 'datetime', 'guid', 'choice', 'multichoice', 'lookup', 'file', 'image']);
+export const FIELD_KINDS: ReadonlySet<string> = new Set<FieldKind>(['string', 'memo', 'boolean', 'managedboolean', 'integer', 'double', 'bigint', 'decimal', 'money', 'datetime', 'guid', 'choice', 'multichoice', 'lookup', 'file', 'image']);
 export type DateTimeBehavior = 'UserLocal' | 'DateOnly' | 'TimeZoneIndependent';
 export type AttributeSource = 'simple' | 'calculated' | 'rollup';
 export type RelationshipKind = 'many-to-one' | 'one-to-many' | 'many-to-many';
@@ -295,6 +295,8 @@ function readAttribute(value: unknown, path: string): AttributeIr {
   const full = opt(source, 'full', (entry) => bool(entry, `${path}.full`));
   const primary = opt(source, 'primary', (entry) => bool(entry, `${path}.primary`));
   if ((full !== undefined || primary !== undefined) && kind !== 'image') bad(`${path}.full`, 'image facts apply only to an image column');
+  const clearable = bool(source.clearable, `${path}.clearable`);
+  if (kind === 'managedboolean' && clearable) bad(`${path}.clearable`, 'managed properties cannot be cleared');
   const displayName = optLabel(source, 'displayName', path);
   const description = optLabel(source, 'description', path);
   return {
@@ -309,7 +311,7 @@ function readAttribute(value: unknown, path: string): AttributeIr {
     create: bool(source.create, `${path}.create`),
     update: bool(source.update, `${path}.update`),
     required: bool(source.required, `${path}.required`),
-    clearable: bool(source.clearable, `${path}.clearable`),
+    clearable,
     filter: bool(source.filter, `${path}.filter`),
     ...(maxLength === undefined ? {} : { maxLength }),
     ...(precision === undefined ? {} : { precision }),

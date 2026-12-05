@@ -1,0 +1,40 @@
+/** Server-supplied evidence is untrusted and can contain sensitive information. */
+export interface ServerErrorDetails {
+  /** Safely shaped OData error code, when supplied. */
+  readonly code?: string;
+  /** Complete, bounded and untrusted server message, when supplied. */
+  readonly message?: string;
+  /** Signed plugin sub-error from the documented annotation, when supplied. */
+  readonly subErrorCode?: number;
+}
+
+/**
+ * Explicitly retrieves selected server evidence; do not log or display it without an application disclosure policy.
+ * @param error - A caught SDK error or correlated batch operation error.
+ * @returns Immutable evidence, or undefined if no valid evidence is available.
+ */
+export function getServerErrorDetails(error: unknown): ServerErrorDetails | undefined {
+  try {
+    if ((typeof error !== 'object' && typeof error !== 'function') || error === null) return undefined;
+    const isError = Object.getOwnPropertyDescriptor(error, Symbol.for('dataverse-weave.error'))?.value === true;
+    const isBatchError = Object.getOwnPropertyDescriptor(error, Symbol.for('dataverse-weave.batch-operation-error'))?.value === true;
+    if (!isError && !isBatchError) return undefined;
+    const descriptor = Object.getOwnPropertyDescriptor(error, Symbol.for('dataverse-weave.server-error-details'));
+    const evidence: unknown = descriptor?.value;
+    if (descriptor?.enumerable !== false || typeof evidence !== 'object' || evidence === null || !Object.isFrozen(evidence)) return undefined;
+    const prototype = Object.getPrototypeOf(evidence);
+    if (prototype !== Object.prototype && prototype !== null) return undefined;
+    const keys = Reflect.ownKeys(evidence);
+    if (keys.some((key) => key !== 'code' && key !== 'message' && key !== 'subErrorCode')) return undefined;
+    const fields = Object.getOwnPropertyDescriptors(evidence);
+    if (keys.some((key) => !('value' in fields[key as keyof typeof fields]!))) return undefined;
+    const code: unknown = fields.code?.value;
+    const message: unknown = fields.message?.value;
+    const subErrorCode: unknown = fields.subErrorCode?.value;
+    if ((code !== undefined && (typeof code !== 'string' || !/^[A-Za-z0-9_.-]{1,128}$/.test(code))) ||
+        (message !== undefined && (typeof message !== 'string' || message.length > 4096 || /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(message))) ||
+        (subErrorCode !== undefined && (typeof subErrorCode !== 'number' || !Number.isInteger(subErrorCode) || subErrorCode < -2147483648 || subErrorCode > 2147483647))) return undefined;
+    if (code === undefined && message === undefined && subErrorCode === undefined) return undefined;
+    return evidence as ServerErrorDetails;
+  } catch { return undefined; }
+}

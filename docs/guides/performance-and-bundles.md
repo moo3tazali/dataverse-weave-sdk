@@ -72,29 +72,29 @@ The table lists the code that must load at startup. "All reachable" adds every l
 | Scenario | Startup, minified | Startup, gzip | All reachable, gzip |
 | --- | --- | --- | --- |
 | `money` and `int64` only (`root-numbers`) | 2,385 | 1,166 | 1,166 |
-| A query definition with a generated schema (`query-definition`) | 51,211 | 14,153 | 14,153 |
-| A client with a session, nothing called (`client-baseline`) | 103,473 | 30,996 | 79,440 |
-| A client that reads (`client-read`) | 103,523 | 31,023 | 79,464 |
-| A client with batching (`client-batch`) | 153,628 | 47,265 | 88,223 |
-| Calling a model-driven form (`xrm-forms`) | 183,201 | 53,247 | 101,709 |
+| A query definition with a generated schema (`query-definition`) | 50,548 | 14,214 | 14,214 |
+| A client with a session, nothing called (`client-baseline`) | 102,840 | 31,186 | 81,935 |
+| A client that reads (`client-read`) | 102,890 | 31,217 | 81,966 |
+| A client with batching (`client-batch`) | 159,893 | 49,336 | 90,929 |
+| Calling a model-driven form (`xrm-forms`) | 182,635 | 53,402 | 104,182 |
 
 The lazy engines are separate chunks. Every figure on this page comes from the same bundle run.
 
 | Engine | Minified | Gzip |
 | --- | --- | --- |
-| Search | 22,110 | 7,628 |
-| SQL | 26,017 | 8,709 |
-| Writes | 18,753 | 6,801 |
-| Files and images | 19,006 | 6,956 |
-| Operations | 26,776 | 8,324 |
-| FetchXML | 10,254 | 4,130 |
-| Email and activities | 8,724 | 3,605 |
-| Views | 5,653 | 2,506 |
-| Relationships | 3,181 | 1,461 |
+| Search | 22,143 | 7,638 |
+| SQL | 26,045 | 8,720 |
+| Writes | 20,879 | 7,360 |
+| Files and images | 19,188 | 7,033 |
+| Operations | 26,832 | 8,345 |
+| FetchXML | 10,282 | 4,140 |
+| Email and activities | 8,799 | 3,638 |
+| Views | 5,686 | 2,518 |
+| Relationships | 3,237 | 1,487 |
 
-Every gated figure is under its ceiling. The `/xrm` increment over a root client is 21,011 bytes gzip (22,227 for a representative generated form), against ceilings of 21,120 and 22,272 bytes gzip; the bundle script fails if either figure goes over. The `/xrm` figure includes the Navigation, App, Utility and Device facades on top of the form, field and grid core. The `/batch` increment over a client that already writes is 8,833 bytes gzip against a 10,240-byte ceiling. The `/query` closure is 9,273 bytes gzip against 9,472, and the root core is 28,634 against 28,672. The Search engine is 7,628 bytes gzip against 7,680, SQL 8,709 against 8,960, and Files 6,956 against 7,168. The root core sits within 40 bytes of its ceiling, the `/xrm` increment within 109, the XRM forms increment within 45, and Search within 52, so a new byte in any of them needs an offset elsewhere. The `/query` closure (28,398 bytes minified) and the root core (88,420) exceed their observational minified targets of 24 KiB and 80 KiB without failing a gate; so do the SQL increment (26,017 against 24 KiB) and the Search increment (22,110 against 20 KiB).
+Every gated figure is at or below its ceiling. The `/xrm` increment over a root client is 21,029 bytes gzip (22,247 for a representative generated form), against ceilings of 21,120 and 22,272 bytes gzip. The `/xrm` figure includes Navigation, App, Utility and Device on top of the form, field and grid core. The `/batch` increment over a client that already writes is 8,921 bytes gzip against a 10,240-byte ceiling. The `/query` closure is 9,301 bytes gzip against 9,472, and the root core is 28,672 against 28,672. The Search engine is 7,638 bytes gzip against 7,680, SQL 8,720 against 8,960, and Files 7,033 against 7,168. The root core has 0 bytes of gzip headroom, the `/xrm` increment 91, XRM forms 25, and Search 42. The `/query` closure (27,850 bytes minified) and the root core (87,782) exceed their observational minified targets of 24 KiB and 80 KiB. The SQL increment (26,045 against 24 KiB) and Search increment (22,143 against 20 KiB) also exceed their observational targets.
 
-The test host for the XRM entry (`dataverse-weave/testing/xrm`) measures 206,957 bytes minified at startup in `testing-xrm`. It is meant for tests only, and the XRM scenarios in the same script fail if it becomes reachable from them.
+The test host for the XRM entry (`dataverse-weave/testing/xrm`) measures 206,391 bytes minified at startup in `testing-xrm`. It is meant for tests only, and the XRM scenarios in the same script fail if it becomes reachable from them.
 
 ### Type-check and generation cost
 

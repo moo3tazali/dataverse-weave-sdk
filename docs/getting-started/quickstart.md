@@ -6,7 +6,12 @@ Dataverse Weave is built around generated code. You describe which tables you us
 
 ## 1. Install
 
-Follow [Installation](installation.md) to add `dataverse-weave` and, as a development dependency, `dataverse-weave-codegen`.
+Install the [public Beta](installation.md).
+
+```sh
+npm install dataverse-weave@next
+npm install --save-dev dataverse-weave-codegen@next
+```
 
 ## 2. Generate
 
@@ -30,36 +35,30 @@ The `connection` block names one environment variable, `DATAVERSE_CONNECTION`, w
 npx dvwe generate
 ```
 
-Generation writes two folders. The output folder holds the source your application imports: `index.ts`, `client.ts`, `schema.ts`, one file per table under `entities/`, and `choices/` for option sets. A hidden `.manifest.json` records which files the generator owns. The state folder (`./.dataverse` by default) holds `schema.snapshot.json` and `generation.json`. Commit both folders and review them like application code, but do not edit them by hand. [Codegen](../guides/codegen.md) explains ownership, drift checks and recovery.
+Once generated, committed `./.dataverse/schema.snapshot.json` lets your team and CI regenerate offline (`npx dvwe generate --offline`) without network access or credentials.
+
+Generation writes two folders. The output folder holds the source your application imports: `server.ts` (for Node.js and NestJS backends using `DATAVERSE_CONNECTION`), portable `index.ts` and `client.ts` (for browsers or explicit `{ url, auth }` wiring), `schema.ts`, one file per table under `entities/`, and `choices/` for option sets. A hidden `.manifest.json` records which files the generator owns. The state folder (`./.dataverse` by default) holds `schema.snapshot.json` and `generation.json`. Commit both folders and review them like application code, but do not edit them by hand. [Codegen](../guides/codegen.md) explains ownership, drift checks and recovery.
 
 The account used for generation must be an application user in your Dataverse environment with permission to read metadata. Microsoft documents how to [create an application user](https://learn.microsoft.com/en-us/power-platform/admin/manage-application-users) and the [server-to-server authentication model](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/build-web-applications-server-server-s2s-authentication).
 
 ## 3. Create a client
 
-`createClient` comes from your generated folder, not from the runtime package. It already knows your registered tables, so it takes only connection options and no schema argument. `clientCredentialsAuth` comes from `dataverse-weave/node` and acquires, caches and refreshes the token for you. Your application supplies the values; the SDK never reads `process.env`, except the one exception described in [security](../guides/security.md).
+For Node.js and NestJS backends, import `createClient` and your generated table descriptors from `./dataverse.generated/server.js`. With no arguments, `createClient()` calls `resolveServerConnection` to read `DATAVERSE_CONNECTION` (the `connection.fromEnv` variable in `dataverse.config.json`) from `process.env`, parses the connection string via `fromConnectionString`, and configures `clientCredentialsAuth` automatically.
+
+The SDK never loads `.env` files by itself. Your shell, Node (`node --env-file=.env app.js`), NestJS `ConfigModule`, or deployment secret store must place `DATAVERSE_CONNECTION` into `process.env` before calling `createClient()`.
 
 <!-- snippet: examples/start/quickstart.ts#quickstart-client -->
 ```ts
-export interface ConnectionSettings {
-  readonly url: string;
-  readonly tenantId: string;
-  readonly clientId: string;
-  readonly clientSecret: string;
-}
 export type AppClient = ReturnType<typeof createClient>;
-export function connect(settings: ConnectionSettings): AppClient {
-  return createClient({
-    url: settings.url,
-    auth: clientCredentialsAuth({
-      tenantId: settings.tenantId,
-      clientId: settings.clientId,
-      clientSecret: settings.clientSecret,
-    }),
-  });
+/** Reads DATAVERSE_CONNECTION from the Node.js environment when called; keep one singleton client per process. */
+export function connect(): AppClient {
+  return createClient();
 }
 ```
 
-Creating the client does no network work. The first request acquires a token. Create it once per application or process and reuse it, because the token cache lives inside the auth provider that each `createClient` call builds. Creating a client per request discards that cache.
+Creating the client performs no network work: the first request acquires a token lazily, and subsequent requests reuse and refresh the cached token inside that client's auth provider. Create one singleton client per process and reuse it rather than calling `createClient()` per HTTP request. You can also pass optional runtime settings (`createClient({ timeoutMs: 30_000 })`) or override environment resolution with an explicit pair (`createClient({ url, auth })`). Partial explicit configuration (`createClient({ url })` or `createClient({ auth })`) is rejected so explicit and environment credentials are never mixed silently.
+
+For browser apps, Dataverse Web Resources, Vite dev proxies, or other runtimes where `process.env` is unavailable, import from `./dataverse.generated/client.js` (or `index.js`) instead; see [Browser and Vite](../hosts/browser-vite.md) and [Generated client](../guides/generated-client.md).
 
 ## 4. Read
 
@@ -104,14 +103,14 @@ The reading guides cover [projection and `get`](../guides/reading-data.md), [fil
 
 ## 5. Write
 
-`create` returns a receipt with the new `id`, and `update` takes that typed id. Money is written with `money('1250.25')`, never a number. An ordinary update sends `If-Match: *`, so it can only change a record that exists and never creates one by accident. Writes are never retried automatically.
+`create` returns a receipt with the new `id`, and `update` takes that typed id. Money is written with `money('1250.25')`, never a number. An ordinary update sends `If-Match: *`, so it can only change a record that exists and never creates one by accident. Writes are never retried automatically. The synthetic schema used in this example requires the custom `newExternalref` field. Use the fields required by your generated Account descriptor and omit this field if your table lacks it.
 
 <!-- snippet: examples/start/quickstart.ts#quickstart-write -->
 ```ts
 export async function createAndRename(client: AppClient) {
   const accounts = client.entity(Account);
   const created = await accounts.create({
-    newExternalref: 'EXT-1001',
+    newExternalref: 'EXT-1001', // This example's generated schema requires this custom field.
     name: 'Example Account',
     revenue: money('1250.25'),
   });
@@ -133,7 +132,7 @@ Every SDK failure is a `DataverseError` with `details.kind`, `details.code` and 
 | `unknown` | The request may have reached the service, for example after a timeout or a dropped connection. | Do not blindly retry. Read the state back first. |
 | `succeeded` | The service accepted the request, but the SDK could not deliver the result (for example a mapping error on a returned row). | Do not repeat the write. |
 
-Retrying an `unknown` create can produce a duplicate row, so the example below reads the record back by its alternate key instead. That works because the generated `Account` declares `new_externalref_key`; choose a business key you control for your own tables. The reconciling read can fail too, and then the honest answer is `still-unknown`, not a guess.
+Retrying an `unknown` create can produce a duplicate row, so the example below reads the record back by its alternate key instead. This example requires a custom `newExternalref` field and an active alternate key on it. Regenerate your descriptors after adding the field and key, or substitute an existing business key you control. A missing row or failed reconciling read leaves the outcome `still-unknown`. A `succeeded` outcome confirms the write even if its response could not be read.
 
 <!-- snippet: examples/start/quickstart.ts#quickstart-failure -->
 ```ts
@@ -145,13 +144,18 @@ export async function createAccountOnce(client: AppClient, externalRef: string, 
     return 'created';
   } catch (error) {
     if (!isDataverseError(error)) throw error;
-    if (error.details.outcome !== 'unknown') {
-      // not-submitted or failed: the server holds no new row, so reporting it is safe
-      return 'not-created';
+    switch (error.details.outcome) {
+      case 'succeeded': return 'created';
+      case 'not-submitted':
+      case 'failed': return 'not-created';
+      case 'unknown':
+        try {
+          const existing = await accounts.get(accounts.byKey({ newExternalref: externalRef }), (q) => q.select('name'));
+          return existing === null ? 'still-unknown' : 'found-after-unknown-outcome';
+        } catch {
+          return 'still-unknown';
+        }
     }
-    // The request may have been committed. Look the row up by its alternate key instead of retrying the create.
-    const existing = await accounts.get(accounts.byKey({ newExternalref: externalRef }), (q) => q.select('name'));
-    return existing === null ? 'still-unknown' : 'found-after-unknown-outcome';
   }
 }
 ```

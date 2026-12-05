@@ -64,6 +64,9 @@ export interface CsdlModel {
 const invalid = (element: XmlElement, reason: string) => fail('metadata', 'CODEGEN_CSDL_INVALID', `The CSDL document is invalid at line ${element.line}, column ${element.column} (${element.name}): ${reason}.`);
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const NAMESPACE = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/;
+// Live Dataverse $metadata declares platform collection wrappers such as `Collection_String_String[]`. The name is only a lookup key here (never an
+// emitted identifier), so a single trailing `[]` is admitted for complex types; everything else keeps the strict identifier rule.
+const COMPLEX_TYPE_NAME = /^[A-Za-z_][A-Za-z0-9_]*(?:\[\])?$/;
 
 function attribute(element: XmlElement, name: string, pattern?: RegExp): string {
   const value = element.attributes[name];
@@ -165,7 +168,7 @@ export function parseCsdl(text: string): CsdlModel {
           break;
         }
         case 'ComplexType': {
-          const qualifiedName = `${namespace}.${attribute(element, 'Name', IDENTIFIER)}`;
+          const qualifiedName = `${namespace}.${attribute(element, 'Name', COMPLEX_TYPE_NAME)}`;
           if (complexTypes.has(qualifiedName)) throw invalid(element, `complex type ${qualifiedName} is declared twice`);
           const base = optionalAttribute(element, 'BaseType');
           complexTypes.set(qualifiedName, { qualifiedName, ...(base === undefined ? {} : { baseType: resolveTypeReference(base, aliases) }), properties: properties(element, aliases) });

@@ -1,28 +1,29 @@
 # dataverse-weave
 
-> A typed, tree-shakeable TypeScript client for the Microsoft Dataverse Web API with exact numerics, unknown-outcome-aware writes, batch, FetchXML, Search, SQL, saved views, operations, email, and a typed model-driven form (XRM) layer. Prerelease candidate, not yet published to npm. This file only points at the canonical guides; the guides are the source of truth.
+> A typed, tree-shakeable TypeScript client for the Microsoft Dataverse Web API with exact numerics, unknown-outcome-aware writes, batch, FetchXML, Search, SQL, saved views, operations, email, and a typed model-driven form (XRM) layer. Public Beta `0.1.0-beta.1` is available under `next`. Install with `npm install dataverse-weave@next` and `npm install --save-dev dataverse-weave-codegen@next`. This file only points at the canonical guides; the guides are the source of truth.
 
 Entry points (import only these): dataverse-weave, dataverse-weave/node, dataverse-weave/query, dataverse-weave/batch, dataverse-weave/fetchxml, dataverse-weave/operations, dataverse-weave/testing, dataverse-weave/xrm, dataverse-weave/testing/xrm. Public declarations: api/*.api.md.
+Generated entry points (in `./dataverse.generated/`): `server.js` (Node.js/NestJS default: `createClient()` reads `DATAVERSE_CONNECTION`), `client.js` / `index.js` (browsers, Dataverse Web Resources `{ kind: 'session' }`, Vite dev proxy, standalone SPAs, or explicit `{ url, auth }`), `xrm.js` (model-driven forms).
 
 ## Orientation
 
-- [Agent context](docs/agent-context.md): contracts agents most often get wrong, with links
-- [Documentation index](docs/index.md): the full guide list
+- [Agent context](docs/agent-context.md): host entry-point selection, workflow, and contracts agents most often get wrong, with links
+- [Documentation index](docs/index.md): host selector and the full guide list
 
 ## Start here
 
-- [Installation](docs/getting-started/installation.md)
-- [Quickstart](docs/getting-started/quickstart.md)
-- [Authentication](docs/guides/authentication.md)
-- [Generated client](docs/guides/generated-client.md)
-- [Codegen](docs/guides/codegen.md): `dvwe` commands, naming rules, `connection.fromEnv`
+- [Installation](docs/getting-started/installation.md): packages, subpaths, generated entry points, `@types/xrm`
+- [Quickstart](docs/getting-started/quickstart.md): `dvwe init`, `dvwe generate`, `DATAVERSE_CONNECTION`, `server.js` `createClient()`, read/write/recovery
+- [Authentication](docs/guides/authentication.md): `clientCredentialsAuth`, `fromConnectionString`, `server.ts`, `fromTokenCredential`, `withCaller`
+- [Generated client](docs/guides/generated-client.md): `server.ts` vs `client.ts`/`index.ts` vs `xrm.ts`, descriptors, DTOs
+- [Codegen](docs/guides/codegen.md): `dvwe` commands, `--offline`, `--entity`, naming rules, `connection.fromEnv`
 - [Schema drift](docs/guides/schema-drift.md)
 
 ## Hosts
 
-- [Node.js](docs/hosts/node.md)
-- [Browser and Vite](docs/hosts/browser-vite.md)
-- [NestJS](docs/hosts/nestjs.md)
+- [Node.js](docs/hosts/node.md): `./dataverse.generated/server.js`, `DATAVERSE_CONNECTION`, `--env-file`, singleton cache, explicit overrides
+- [Browser and Vite](docs/hosts/browser-vite.md): Dataverse Web Resource `{ kind: 'session' }`, Vite dev-server proxy middleware (`fromConnectionString`), standalone bearer SPA
+- [NestJS](docs/hosts/nestjs.md): singleton factory provider using `./dataverse.generated/server.js`, `ConfigModule` order, health check
 - [XRM host guide](docs/xrm/host-guide.md)
 
 ## Reading data
@@ -55,7 +56,7 @@ Entry points (import only these): dataverse-weave, dataverse-weave/node, dataver
 
 ## Correctness and operations
 
-- [Errors and outcomes](docs/guides/errors.md)
+- [Errors and outcomes](docs/guides/errors.md): `getServerErrorDetails` is explicit untrusted evidence; apply an application disclosure policy
 - [Retry](docs/guides/retry.md)
 - [Cancellation and timeouts](docs/guides/cancellation.md)
 - [Exact numerics: decimal, money and int64](docs/guides/exact-numerics.md)

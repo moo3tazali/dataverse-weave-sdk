@@ -76,7 +76,7 @@ export async function updateSendsTheEtagItWasGiven(): Promise<void> {
 
 Test what your code does when a call fails, because those branches rarely run in development. Each of the following produces one of the failures described in [errors and outcomes](errors.md) deterministically.
 
-A stale ETag is a `concurrency` error with outcome `failed`, and the server's own message is not copied into the error (the assertion checks that, so a change that leaked it would fail your test):
+A stale ETag is a `concurrency` error with outcome `failed`, and the server's message stays out of safe serialization (the assertion checks that; explicit server evidence may still be available):
 
 <!-- snippet: examples/platform/testing.ts#failure-conflict -->
 ```ts

@@ -7,13 +7,11 @@ const LOGICAL_NAME = /^[a-z_][a-z0-9_]*$/;
 const NAVIGATION_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 // A property KEY is a JavaScript property identifier chosen by generation; it need not equal the column logical name (the wire name).
 const PROPERTY_KEY = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
-const SET_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const FINGERPRINT = /^sha256:[0-9a-f]{64}$/;
 const GLOBAL_DOMAIN = /^global:[a-z_][a-z0-9_]*$/;
 const LOCAL_DOMAIN = /^local:[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*$/;
 // Only `__proto__` cannot be a plain own key (assigning it sets the prototype). Every other name, including ones that shadow Object.prototype members, is a valid own key and is looked up with `Object.hasOwn`.
-const RESERVED = new Set(['__proto__']);
-const FIELD_KINDS = new Set(['string', 'memo', 'boolean', 'integer', 'double', 'bigint', 'decimal', 'money', 'datetime', 'guid', 'choice', 'multichoice', 'lookup']);
+const FIELD_KINDS = new Set(['string', 'memo', 'boolean', 'managedboolean', 'integer', 'double', 'bigint', 'decimal', 'money', 'datetime', 'guid', 'choice', 'multichoice', 'lookup']);
 const FLAG_NAMES = ['read', 'create', 'update', 'required', 'clearable', 'filter', 'rollup'] as const;
 const RELATIONSHIP_KINDS = new Set(['many-to-one', 'one-to-many', 'many-to-many']);
 const BEHAVIORS = new Set(['UserLocal', 'DateOnly', 'TimeZoneIndependent']);
@@ -31,7 +29,7 @@ function record(value: unknown, path: string): PlainRecord {
 }
 
 function checkName(name: string, pattern: RegExp, path: string): void {
-  if (name.length > SCHEMA_LIMITS.maxNameLength || RESERVED.has(name) || !pattern.test(name)) throw schemaInvalid(path, 'name is not a valid identifier');
+  if (name.length > SCHEMA_LIMITS.maxNameLength || name === '__proto__' || !pattern.test(name)) throw schemaInvalid(path, 'name is not a valid identifier');
 }
 
 function text(value: unknown, pattern: RegExp, path: string): string {
@@ -45,7 +43,7 @@ function header(value: unknown, path: string): HeaderShape {
   if (source.primaryNameField !== undefined) text(source.primaryNameField, LOGICAL_NAME, `${path}.primaryNameField`);
   return {
     logicalName: text(source.logicalName, LOGICAL_NAME, `${path}.logicalName`),
-    entitySetName: text(source.entitySetName, SET_NAME, `${path}.entitySetName`),
+    entitySetName: text(source.entitySetName, NAVIGATION_NAME, `${path}.entitySetName`),
     primaryIdField: text(source.primaryIdField, LOGICAL_NAME, `${path}.primaryIdField`),
   };
 }
@@ -104,7 +102,7 @@ function validateLookup(value: unknown, path: string): HeaderShape[] {
   return targets;
 }
 
-function validateField(key: string, value: unknown, path: string, domains: Map<string, { scope: string; values: readonly number[] }>): { readonly kind: string; readonly targets: HeaderShape[] } {
+function validateField(key: string, value: unknown, path: string, domains: Map<string, { scope: string; values: readonly number[] }>): HeaderShape[] | undefined {
   const field = record(value, path);
   ownKeys(field, 64, path);
   checkName(key, PROPERTY_KEY, path);
@@ -113,21 +111,25 @@ function validateField(key: string, value: unknown, path: string, domains: Map<s
   if (typeof kind !== 'string' || !FIELD_KINDS.has(kind)) throw schemaInvalid(`${path}.kind`, 'unsupported field kind');
   flags(field, FLAG_NAMES, path);
   if (field.required === true && field.create !== true) throw schemaInvalid(`${path}.required`, 'required applies only to create-valid fields');
-  if (field.clearable === true && field.create !== true && field.update !== true) throw schemaInvalid(`${path}.clearable`, 'clearable applies only to writable fields');
+  const clearable = field.clearable === true;
+  if (clearable) {
+    if (field.create !== true && field.update !== true) throw schemaInvalid(`${path}.clearable`, 'clearable applies only to writable fields');
+    if (kind === 'managedboolean') throw schemaInvalid(`${path}.clearable`, 'managed properties cannot be cleared');
+  }
   if (kind === 'datetime' && (typeof field.behavior !== 'string' || !BEHAVIORS.has(field.behavior))) throw schemaInvalid(`${path}.behavior`, 'datetime behavior is required');
   if (field.maxLength !== undefined && (typeof field.maxLength !== 'number' || !Number.isSafeInteger(field.maxLength) || field.maxLength < 1)) throw schemaInvalid(`${path}.maxLength`, 'expected a positive integer');
   if (field.precision !== undefined && (typeof field.precision !== 'number' || !Number.isSafeInteger(field.precision) || field.precision < 0 || field.precision > 12)) throw schemaInvalid(`${path}.precision`, 'expected an integer from 0 to 12');
-  let targets: HeaderShape[] = [];
   if (kind === 'choice' || kind === 'multichoice') {
     const domain = validateDomain(field.domain, `${path}.domain`);
     const existing = domains.get(domain.id);
     if (existing && (existing.scope !== domain.scope || existing.values.length !== domain.values.length || existing.values.some((member, index) => member !== domain.values[index]))) throw schemaInvalid(`${path}.domain`, 'conflicting definitions');
     domains.set(domain.id, domain);
   } else if (kind === 'lookup') {
-    targets = validateLookup(field.lookup, `${path}.lookup`);
-    if (field.clearable === true && (field.lookup as PlainRecord).kind === 'polymorphic') throw schemaInvalid(`${path}.clearable`, 'polymorphic lookups cannot be cleared');
+    const targets = validateLookup(field.lookup, `${path}.lookup`);
+    if (clearable && (field.lookup as PlainRecord).kind === 'polymorphic') throw schemaInvalid(`${path}.clearable`, 'polymorphic lookups cannot be cleared');
+    return targets;
   }
-  return { kind, targets };
+  return undefined;
 }
 
 export function validateSchemaDefinition(definition: unknown): void {
@@ -158,8 +160,9 @@ export function validateSchemaDefinition(definition: unknown): void {
     const path = `schema.entities.${name}`;
     const descriptor = entities[name] as PlainRecord;
     const own = headers.get(name) as HeaderShape;
-    const fields = record(descriptor.fields, `${path}.fields`);
-    const fieldNames = ownKeys(fields, SCHEMA_LIMITS.maxFieldsPerEntity, `${path}.fields`);
+    const fieldsPath = `${path}.fields`;
+    const fields = record(descriptor.fields, fieldsPath);
+    const fieldNames = ownKeys(fields, SCHEMA_LIMITS.maxFieldsPerEntity, fieldsPath);
     // header.primaryIdField and header.primaryNameField are wire (logical) names: they must name a field's logicalName, not its key.
     const primaryName = (descriptor.header as PlainRecord).primaryNameField;
     if (primaryName !== undefined && !fieldNames.some((key) => (fields[key] as PlainRecord | null)?.logicalName === primaryName)) throw schemaInvalid(`${path}.header.primaryNameField`, 'must name a selected field');
@@ -168,20 +171,24 @@ export function validateSchemaDefinition(definition: unknown): void {
     const wires = new Set<string>();
     const lookups = new Set<string>();
     for (const fieldName of fieldNames) {
-      if (folded.has(fieldName.toLowerCase())) throw schemaInvalid(`${path}.fields.${fieldName}`, 'field key collides case-insensitively with another key');
+      const fieldPath = `${fieldsPath}.${fieldName}`;
+      if (folded.has(fieldName.toLowerCase())) throw schemaInvalid(fieldPath, 'field key collides case-insensitively with another key');
       folded.add(fieldName.toLowerCase());
-      const checked = validateField(fieldName, fields[fieldName], `${path}.fields.${fieldName}`, domains);
+      const targets = validateField(fieldName, fields[fieldName], fieldPath, domains);
       const raw = fields[fieldName] as PlainRecord;
       const wire = raw.logicalName as string;
-      if (wires.has(wire)) throw schemaInvalid(`${path}.fields.${fieldName}.logicalName`, 'logicalName is shared with another field');
+      if (wires.has(wire)) throw schemaInvalid(`${fieldPath}.logicalName`, 'logicalName is shared with another field');
       wires.add(wire);
-      if (wire === own.primaryIdField ? raw.primaryKey !== name || checked.kind !== 'guid' || raw.create || raw.update : raw.primaryKey !== undefined) throw schemaInvalid(`${path}.fields.${fieldName}`, 'bad primaryKey');
-      if (checked.kind === 'lookup') lookups.add(wire);
-      for (const target of checked.targets) agrees(headers, target, `${path}.fields.${fieldName}.lookup`);
+      if (wire === own.primaryIdField ? raw.primaryKey !== name || raw.kind !== 'guid' || raw.create || raw.update : raw.primaryKey !== undefined) throw schemaInvalid(fieldPath, 'bad primaryKey');
+      if (targets) {
+        lookups.add(wire);
+        for (const target of targets) agrees(headers, target, `${fieldPath}.lookup`);
+      }
     }
-    const relationships = record(descriptor.relationships, `${path}.relationships`);
-    for (const navigation of ownKeys(relationships, SCHEMA_LIMITS.maxRelationshipsPerEntity, `${path}.relationships`)) {
-      const relPath = `${path}.relationships.${navigation}`;
+    const relationshipsPath = `${path}.relationships`;
+    const relationships = record(descriptor.relationships, relationshipsPath);
+    for (const navigation of ownKeys(relationships, SCHEMA_LIMITS.maxRelationshipsPerEntity, relationshipsPath)) {
+      const relPath = `${relationshipsPath}.${navigation}`;
       checkName(navigation, NAVIGATION_NAME, relPath);
       const relationship = record(relationships[navigation], relPath);
       if (typeof relationship.kind !== 'string' || !RELATIONSHIP_KINDS.has(relationship.kind)) throw schemaInvalid(`${relPath}.kind`, 'unsupported relationship kind');
@@ -210,32 +217,36 @@ export function validateSchemaDefinition(definition: unknown): void {
         flags(shape, ['read', 'create', 'update'], columnPath);
       }
     }
-    const keys = record(descriptor.keys, `${path}.keys`);
-    for (const keyName of ownKeys(keys, 256, `${path}.keys`)) {
-      checkName(keyName, PROPERTY_KEY, `${path}.keys.${keyName}`);
-      const key = record(keys[keyName], `${path}.keys.${keyName}`);
-      if (!Array.isArray(key.fields) || key.fields.length === 0 || key.fields.length > 16) throw schemaInvalid(`${path}.keys.${keyName}.fields`, 'expected one to sixteen field names');
-      for (const member of key.fields as unknown[]) if (typeof member !== 'string' || !Object.hasOwn(fields, member)) throw schemaInvalid(`${path}.keys.${keyName}.fields`, 'key members must be selected');
+    const keysPath = `${path}.keys`;
+    const keys = record(descriptor.keys, keysPath);
+    for (const keyName of ownKeys(keys, 256, keysPath)) {
+      const keyPath = `${keysPath}.${keyName}`;
+      checkName(keyName, PROPERTY_KEY, keyPath);
+      const key = record(keys[keyName], keyPath);
+      if (!Array.isArray(key.fields) || key.fields.length === 0 || key.fields.length > 16) throw schemaInvalid(`${keyPath}.fields`, 'expected one to sixteen field names');
+      for (const member of key.fields as unknown[]) if (typeof member !== 'string' || !Object.hasOwn(fields, member)) throw schemaInvalid(`${keyPath}.fields`, 'key members must be selected');
     }
   }
 }
+
+function badFacts(): DataverseError { return schemaInvalid('schema', 'bad facts'); }
 
 /** Bounded data-only traversal. Own descriptors are inspected without evaluating accessors; shared data keeps its identity. */
 export function dataGraph<Value>(value: Value, freeze = false): Value {
   const seen = new Map<object, 0 | 1>();
   const visit = (item: unknown, depth: number): void => {
-    if (typeof item === 'function') throw schemaInvalid('schema', 'bad facts');
+    if (typeof item === 'function') throw badFacts();
     if (typeof item !== 'object' || item === null) return;
-    if (!(Array.isArray(item) ? Object.getPrototypeOf(item) === Array.prototype : isPlainRecord(item))) throw schemaInvalid('schema', 'bad facts');
+    if (!(Array.isArray(item) ? Object.getPrototypeOf(item) === Array.prototype : isPlainRecord(item))) throw badFacts();
     const mark = seen.get(item);
-    if (mark === 0 || depth > 32) throw schemaInvalid('schema', 'bad facts');
+    if (mark === 0 || depth > 32) throw badFacts();
     if (mark) return;
     seen.set(item, 0);
     const keys = Reflect.ownKeys(item);
-    if (keys.length > 10_001) throw schemaInvalid('schema', 'bad facts');
+    if (keys.length > 10_001) throw badFacts();
     for (const key of keys) {
       const property = Object.getOwnPropertyDescriptor(item, key)!;
-      if ('get' in property) throw schemaInvalid('schema', 'bad facts');
+      if ('get' in property) throw badFacts();
       visit(property.value, depth + 1);
     }
     seen.set(item, 1);

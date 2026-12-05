@@ -4,7 +4,7 @@ import { createKeyAddress, resolveAddress } from '../write/alternate-key.js';
 import { createRecordHandle } from '../write/record.js';
 import { engineExports } from '../internal/lazy.js';
 import type { Capability } from '../capability.js';
-import { configurationError } from '../internal/request.js';
+import { configurationError, failures } from '../internal/request.js';
 import { compileQuery, preferHeader, type CompiledQuery } from './compile.js';
 import { asDescriptor, registryOf, type DescriptorView, type Registry } from './descriptor.js';
 import { queryError } from './errors.js';
@@ -174,7 +174,7 @@ export async function getAt(context: ReadContext, descriptor: DescriptorView, re
   try {
     response = await context.execute({ profile: 'web-api', method: 'GET', url, headers, options: sharedOptions(options), passStatuses: etag === undefined ? [] : [304], feature: 'odata' });
   } catch (error) {
-    const absent = !related && isDataverseError(error) && error.details.status === 404 && (error.details.odataCode === NOT_FOUND_CODE || (keyed && error.details.odataCode === KEY_NOT_FOUND_CODE));
+    const absent = !related && await failures().then((module) => module.isMissingRecord(error, keyed), () => false);
     if (absent) return etag === undefined ? null : Object.freeze({ kind: 'not-found' as const });
     throw error;
   }

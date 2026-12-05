@@ -150,6 +150,20 @@ export interface BinaryUpload {
 }
 
 // @public
+export interface BooleanManagedProperty {
+    readonly canBeChanged: boolean;
+    readonly managedPropertyLogicalName: string | null;
+    readonly value: boolean;
+}
+
+// @public
+export interface BooleanManagedPropertyWrite {
+    readonly canBeChanged?: boolean;
+    readonly managedPropertyLogicalName?: string;
+    readonly value: boolean;
+}
+
+// @public
 export interface ByteReadable {
     getReader(): ByteReader;
 }
@@ -686,6 +700,9 @@ export interface FilterBuilder<Schema, Descriptor> {
     or(...predicates: readonly [Predicate<NameOf<Descriptor>>, ...Predicate<NameOf<Descriptor>>[]]): Predicate<NameOf<Descriptor>>;
     startsWith<Key extends TextFilterKey<Descriptor>>(field: Selecting<Key>, text: Operand<string>): Predicate<NameOf<Descriptor>>;
 }
+
+// @public
+export function getServerErrorDetails(error: unknown): ServerErrorDetails | undefined;
 
 // @public
 export type Guid<Entity extends string> = string & {
@@ -1375,6 +1392,13 @@ export interface SendFromTemplateInput<Schema = unknown> {
 }
 
 // @public
+export interface ServerErrorDetails {
+    readonly code?: string;
+    readonly message?: string;
+    readonly subErrorCode?: number;
+}
+
+// @public
 export interface SingleLookupHeader<Target extends string> {
     readonly kind: 'single';
     readonly target: LookupTarget<Target>;
@@ -1620,8 +1644,8 @@ export type WallClockString = string & {
 
 // Warnings were encountered during analysis:
 //
-// dist/schema/types.d.ts:310:5 - (ae-forgotten-export) The symbol "EntityOf" needs to be exported by the entry point index.d.ts
-// dist/schema/types.d.ts:352:5 - (ae-undocumented) Missing documentation for "__index".
+// dist/schema/types.d.ts:335:5 - (ae-forgotten-export) The symbol "EntityOf" needs to be exported by the entry point index.d.ts
+// dist/schema/types.d.ts:377:5 - (ae-undocumented) Missing documentation for "__index".
 // dist/search/types.d.ts:401:9 - (ae-forgotten-export) The symbol "ScopeParam" needs to be exported by the entry point index.d.ts
 // dist/search/types.d.ts:403:5 - (ae-undocumented) Missing documentation for "query".
 // dist/search/types.d.ts:406:5 - (ae-undocumented) Missing documentation for "query".

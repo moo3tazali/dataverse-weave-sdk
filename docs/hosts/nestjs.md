@@ -1,57 +1,41 @@
 # NestJS
 
-Use this guide to expose a Dataverse client to a NestJS application. There is no Nest package, decorator or module in V1, and none is needed. A Nest provider is an application-owned object that builds the client once, and the SDK stays framework-free. The pattern is the same as the [Node.js](node.md) host: `clientCredentialsAuth` supplies tokens and the generated `createClient` supplies the typed client.
+Use this guide to expose a Dataverse client to a NestJS application. There is no Nest package, decorator or module in V1, and none is needed: the SDK stays framework-free, and a three-line factory provider around your generated `./dataverse.generated/server.js` reads `DATAVERSE_CONNECTION` and manages token acquisition, caching, and renewal automatically.
 
 ## What to use and why
 
-Register the client as a factory provider under an injection token. Nest builds it once at startup, so a bad configuration fails the application's bootstrap instead of the first request. Because the token cache lives inside the auth provider, a singleton-scoped client is also the efficient choice. A Nest `Module` that provides and exports the token lets any feature module inject the client.
+Register `createClient()` from `./dataverse.generated/server.js` as a default singleton factory provider under an injection token (`Symbol('DATAVERSE_CLIENT')`). Nest invokes `useFactory` once at bootstrap, validating `DATAVERSE_CONNECTION` at startup instead of failing on the first request, and shares one token cache across every injected service. Export the token from a `DataverseModule` so feature modules can inject it cleanly.
 
-The objects below are plain values in the shape Nest calls a factory provider (`provide`, `useFactory`, `inject`). Using plain objects keeps these examples compilable without installing Nest. Pass `dataverseModuleMetadata` to the `@Module(...)` decorator, and put `@Inject(DATAVERSE_CLIENT)` on the constructor parameter of any class that needs the client. Nest's own documentation covers [custom providers](https://docs.nestjs.com/fundamentals/custom-providers) and [modules](https://docs.nestjs.com/modules).
+The objects below are plain values matching Nest's factory provider shape (`provide`, `useFactory`, `exports`). Using plain objects keeps these examples compilable without installing Nest. Pass `dataverseModuleMetadata` to `@Module(...)` (or mark `DataverseModule` `@Global()`), and inject the typed client with `@Inject(DATAVERSE_CLIENT)`. Nest's own documentation covers [custom providers](https://docs.nestjs.com/fundamentals/custom-providers) and [modules](https://docs.nestjs.com/modules).
 
 <!-- snippet: examples/start/hosts/nest.ts#nest-providers -->
 ```ts
-export interface DataverseSettings {
-  readonly url: string;
-  readonly tenantId: string;
-  readonly clientId: string;
-  readonly clientSecret: string;
-}
-export type AppClient = DataverseClient<Schema>;
-export const DATAVERSE_SETTINGS = Symbol('DATAVERSE_SETTINGS');
 export const DATAVERSE_CLIENT = Symbol('DATAVERSE_CLIENT');
-/** Plain objects in the shape Nest calls a factory provider: { provide, useFactory, inject }. */
-export const dataverseSettingsProvider = {
-  provide: DATAVERSE_SETTINGS,
-  useFactory: (): DataverseSettings => ({
-    url: process.env.DATAVERSE_URL ?? '',
-    tenantId: process.env.AZURE_TENANT_ID ?? '',
-    clientId: process.env.AZURE_CLIENT_ID ?? '',
-    clientSecret: process.env.AZURE_CLIENT_SECRET ?? '',
-  }),
-};
+export type DataverseWeaveClient = ReturnType<typeof createClient>;
+
+/** Plain factory provider compatible with NestJS @Module({ providers: [...], exports: [...] }). */
 export const dataverseClientProvider = {
   provide: DATAVERSE_CLIENT,
-  inject: [DATAVERSE_SETTINGS],
-  useFactory: (settings: DataverseSettings): AppClient =>
-    createClient({
-      url: settings.url,
-      auth: clientCredentialsAuth({
-        tenantId: settings.tenantId,
-        clientId: settings.clientId,
-        clientSecret: settings.clientSecret,
-      }),
-    }),
+  // Runs once for the default singleton scope; reads DATAVERSE_CONNECTION from process.env at startup.
+  useFactory: (): DataverseWeaveClient => createClient(),
 };
+
 /** The object you pass to Nest's @Module(...) decorator. */
 export const dataverseModuleMetadata = {
-  providers: [dataverseSettingsProvider, dataverseClientProvider],
+  providers: [dataverseClientProvider],
   exports: [DATAVERSE_CLIENT],
 };
 ```
 
-In a real application, read the settings through your configuration module and validate them there. The factory above deliberately turns missing values into empty strings so that the SDK's own validation (`AUTH_CONFIG_INVALID`, `CONFIG_INVALID_URL`) stops startup with a precise code.
+### `ConfigModule` order and environment availability
 
-The SDK's packed consumer checks compile a decorated `@Injectable()` service against `@nestjs/common` under NodeNext with `experimentalDecorators`, so the decorator-based wiring is covered even though these snippets stay framework-free.
+Because `createClient()` reads `process.env.DATAVERSE_CONNECTION` synchronously when Nest runs `useFactory`, `DATAVERSE_CONNECTION` must already be present in `process.env` before `dataverseClientProvider` initializes:
+
+- Import `ConfigModule.forRoot({ isGlobal: true })` (if you load local `.env` files with `@nestjs/config`) before `DataverseModule` in `AppModule`, or start Node with `node --env-file=.env`.
+- Do **not** switch the provider to `Scope.REQUEST` unless you pass a shared client instance—a request-scoped `createClient()` discards the OAuth token cache on every HTTP request.
+- If `DATAVERSE_CONNECTION` is missing or malformed, `createClient()` throws `CONFIG_INVALID` synchronously during `NestFactory.create(...)`, stopping bootstrap before traffic arrives.
+
+The SDK's packed consumer checks compile and boot a real `@Module` and `@Injectable()` service against `@nestjs/core` and `@nestjs/common` under NodeNext with `experimentalDecorators`, verifying singleton injection and token caching end to end.
 
 ## Use it in a service
 
@@ -59,7 +43,7 @@ The SDK's packed consumer checks compile a decorated `@Injectable()` service aga
 ```ts
 /** In Nest, mark the constructor parameter with @Inject(DATAVERSE_CLIENT). */
 export class AccountsService {
-  constructor(private readonly client: AppClient) {}
+  constructor(private readonly client: DataverseWeaveClient) {}
   async names(): Promise<readonly (string | null)[]> {
     const page = await this.client.entity(Account).query((q) => q.select('name').orderBy('name').pageSize(50));
     return page.items.map((row) => row.name);
@@ -73,6 +57,59 @@ export class AccountsService {
 ```
 
 `withCaller` is the way to act on behalf of a user in a request-handling service. It returns a derived client that shares the base client's transport and token cache and leaves the base client unchanged, so you can derive one per request without multiplying token acquisitions. The token itself never carries the impersonated user. [Authentication](../guides/authentication.md) explains the two identity forms and which request families support it.
+
+## Optional startup health check
+
+`createClient()` validates configuration synchronously without making a network request. If you also want startup to fail fast when credentials are revoked or the application user lacks roles, run `whoAmI()` in an `OnModuleInit` hook (only use this if Dataverse reachability is guaranteed at boot):
+
+<!-- snippet: examples/start/hosts/nest.ts#nest-health -->
+```ts
+/** Optional OnModuleInit check: verifies credentials and permissions against Dataverse before accepting traffic. */
+export class DataverseHealthCheck {
+  constructor(private readonly client: DataverseWeaveClient) {}
+  async onModuleInit(): Promise<void> {
+    await this.client.operations.whoAmI();
+  }
+}
+```
+
+## Advanced: multiple environments and explicit credentials
+
+When your NestJS service connects to multiple Dataverse environments, injects secrets from an async `ConfigService` factory under custom keys, or binds a managed identity via `fromTokenCredential`, pass `{ url, auth }` explicitly or parse a connection string explicitly with `fromConnectionString` from `dataverse-weave/node`:
+
+<!-- snippet: examples/start/hosts/nest.ts#nest-advanced-providers -->
+```ts
+export interface DataverseSettings {
+  readonly url: string;
+  readonly tenantId: string;
+  readonly clientId: string;
+  readonly clientSecret: string;
+}
+/** Advanced override when connecting to multiple environments or passing values from a custom ConfigService. */
+export function createExplicitNestProvider(token: symbol, settings: DataverseSettings) {
+  return {
+    provide: token,
+    useFactory: (): DataverseWeaveClient =>
+      createClient({
+        url: settings.url,
+        auth: clientCredentialsAuth({
+          tenantId: settings.tenantId,
+          clientId: settings.clientId,
+          clientSecret: settings.clientSecret,
+        }),
+      }),
+  };
+}
+/** Alternative when reading a connection string from Nest ConfigService under a custom key. */
+export function createConnectionStringProvider(token: symbol, connectionString: string | undefined) {
+  return {
+    provide: token,
+    useFactory: (): DataverseWeaveClient => createClient({ ...fromConnectionString(connectionString) }),
+  };
+}
+```
+
+When using explicit overrides, supply both `url` and `auth` together (passing only one throws `CONFIG_INVALID`).
 
 ## Lifecycle and cancellation
 
@@ -90,7 +127,7 @@ export class DataverseShutdown {
     this.controller.abort();
   }
 }
-export async function renameUnlessStopping(client: AppClient, shutdown: DataverseShutdown, id: Guid<'account'>) {
+export async function renameUnlessStopping(client: DataverseWeaveClient, shutdown: DataverseShutdown, id: Guid<'account'>) {
   try {
     return await client.entity(Account).update(id, { name: 'Renamed' }, { signal: shutdown.signal });
   } catch (error) {

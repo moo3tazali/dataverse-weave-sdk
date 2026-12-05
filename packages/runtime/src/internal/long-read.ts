@@ -21,9 +21,11 @@ export function runLongRead(state: ClientState, capability: LongQueryCapability,
     intent: 'read',
     profile: 'batch',
     feature: attempt.feature ?? 'odata',
-    decode: (response: HttpResponse) => {
+    decode: (response: HttpResponse, token) => {
       const inner = isEnvelope(response) ? { ...capability.decode(response, { maxResponseBytes: state.maxResponseBytes }), finalUrl: response.finalUrl } : response;
-      return decodeOrThrow(state, inner, attempt);
+      const headers = { ...inner.headers };
+      if (token) for (const name of ['req_id', 'x-ms-service-request-id']) if (headers[name]?.includes(token)) delete headers[name];
+      return decodeOrThrow(state, { ...inner, headers }, attempt, token);
     },
   });
 }

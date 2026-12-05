@@ -1,0 +1,107 @@
+{
+  "schema": 1,
+  "policy": "Scoped advisory acceptance. Development scope only; production graphs admit no known vulnerability. Every record names exact installed versions and exact dependents, and stops applying at reviewBy.",
+  "risks": [
+    {
+      "id": "GHSA-g3hv-75wg-m249",
+      "cve": "CVE-2026-118764",
+      "package": "minimatch",
+      "versions": [
+        "10.2.6"
+      ],
+      "vulnerableRange": ">=7.0.0 <11.0.1",
+      "severity": "moderate",
+      "cvssVector": null,
+      "scope": "development",
+      "status": "KNOWN VULNERABILITY — RISK ACCEPTED",
+      "dependents": [
+        "typedoc"
+      ],
+      "dependencyPaths": [
+        "typedoc -> minimatch@10.2.6"
+      ],
+      "nonReachability": "Development documentation tooling only. The advisory's trigger requires an optimization level of 2 or higher in typedoc, which no repository configuration sets (default 1). The production graph does not contain minimatch.",
+      "residualRisk": "Denial of service through pattern amplification in minimatch when the optimization level is raised. Exposure requires a non-default typedoc configuration or untrusted patterns; neither is present.",
+      "compensatingControls": [
+        "typedoc configuration is repository-controlled and fixed in review.",
+        "The production graph does not contain minimatch, verified by the production audit and the lockfile scope check.",
+        "This acceptance covers typedoc as the only dependent; any other dependent of minimatch@10.2.6 fails the scope check."
+      ],
+      "remediationPlan": "The first patched release is minimatch 11.0.1, which lies outside typedoc's declared range (typedoc 0.28.20 requires minimatch ^10.2.5). Remediate when a typedoc release accepts minimatch 11; forcing 11 earlier would break typedoc. Re-evaluate at the review date.",
+      "ownerApproval": "Repository owner approval 2026-11-18, reaffirmed 2026-12-03 in DW-SEC-004 for the same development-only scope",
+      "reviewed": "2026-11-18",
+      "reviewBy": "2026-12-18",
+      "upstream": [
+        "https://github.com/advisories/GHSA-g3hv-75wg-m249",
+        "https://github.com/TypeStrong/typedoc/pull/3151"
+      ]
+    },
+    {
+      "id": "GHSA-c859-jr93-m5j4",
+      "cve": "CVE-2026-140006",
+      "package": "minimatch",
+      "versions": [
+        "10.2.6"
+      ],
+      "vulnerableRange": ">=7.4.0 <=11.0.7",
+      "severity": "moderate",
+      "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:L/I:L/A:N",
+      "scope": "development",
+      "status": "KNOWN VULNERABILITY — RISK ACCEPTED",
+      "dependents": [
+        "typedoc"
+      ],
+      "dependencyPaths": [
+        "typedoc@0.28.20 -> minimatch@10.2.6 (node_modules/minimatch)"
+      ],
+      "nonReachability": "TypeDoc 0.28.20 uses the Minimatch constructor for documentation glob patterns and its own escapeGlob helper for literal path prefixes. Its installed code does not call minimatch.escape(). The lockfile marks this copy development-only on the TypeDoc path, and production and packed consumer audits exclude it.",
+      "residualRisk": "A change to TypeDoc or documentation tooling that uses minimatch.escape() on literal inputs could select unintended files or omit intended files. The known flaw remains in this installed copy.",
+      "compensatingControls": [
+        "Keep TypeDoc pinned and use reviewed repository inputs and glob configuration for documentation generation.",
+        "The policy checks development scope, exact installed version and the sole TypeDoc dependent. Production findings block independently.",
+        "Require npm and OSV to agree on the accepted findings before admission."
+      ],
+      "remediationPlan": "The first patched version is minimatch 11.0.8. TypeDoc 0.28.20 declares ^10.2.5, and the npm registry has no compatible patched 10.x release. Reassess when TypeDoc ships official minimatch 11 support or a patched compatible release becomes available.",
+      "ownerApproval": "Repository owner approval 2026-12-03 in DW-SEC-004: exact development-only acceptance while no official compatible fix is available",
+      "reviewed": "2026-12-03",
+      "reviewBy": "2026-12-18",
+      "upstream": [
+        "https://github.com/advisories/GHSA-c859-jr93-m5j4",
+        "https://github.com/TypeStrong/typedoc/pull/3151"
+      ]
+    },
+    {
+      "id": "GHSA-hp3w-g68c-fv3c",
+      "cve": null,
+      "package": "sprintf-js",
+      "versions": [
+        "1.0.3"
+      ],
+      "vulnerableRange": "<=1.1.3",
+      "severity": "moderate",
+      "cvssVector": null,
+      "scope": "development",
+      "status": "KNOWN VULNERABILITY — RISK ACCEPTED",
+      "dependents": [
+        "argparse"
+      ],
+      "dependencyPaths": [
+        "@microsoft/api-extractor -> @rushstack/ts-command-line -> argparse@1.0.10 -> sprintf-js@1.0.3"
+      ],
+      "nonReachability": "Development tooling only. The package is not in the production graph of either shipped package. It runs inside the API Extractor command line in maintainer and CI build contexts, whose format strings are the tool's own literals.",
+      "residualRisk": "Denial of service through unbounded precision specifiers in a format string (sprintf-js up to 1.1.3). Reachable only if an attacker controls format strings passed to the command line tool, which the build never does.",
+      "compensatingControls": [
+        "Build tooling runs in trusted maintainer and CI contexts only.",
+        "The production graph does not contain sprintf-js.",
+        "This acceptance covers argparse as the only dependent on the API Extractor path."
+      ],
+      "remediationPlan": "No patched release: sprintf-js 1.1.3 is the latest and lies inside the affected range. npm audit offers only a major downgrade of @microsoft/api-extractor, which is rejected. Re-evaluate when API Extractor stops depending on argparse 1 or sprintf-js publishes a fixed release.",
+      "ownerApproval": "Repository owner review 2026-10-09: scoped development-only acceptance",
+      "reviewed": "2026-10-09",
+      "reviewBy": "2027-01-09",
+      "upstream": [
+        "https://github.com/advisories/GHSA-hp3w-g68c-fv3c"
+      ]
+    }
+  ]
+}

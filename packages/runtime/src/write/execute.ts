@@ -1,3 +1,4 @@
+import { copyServerError, hasServerCode } from '../internal/server-evidence.js';
 /**
  * Executes one semantic mutation. There is no retry unless the caller asserted `replay: "caller-asserted-idempotent"`; then the
  * same bounded attempt/deadline budget as reads applies. A replay never hides that an earlier attempt may have committed, and
@@ -45,15 +46,15 @@ export const uncertainStatus = (status: number | undefined): boolean => status =
 export function classify(error: unknown): unknown {
   if (!isDataverseError(error) || error.details.kind !== 'http') return error;
   const details = error.details;
-  if (details.status === 500 && details.odataCode === '0x80040333') return new DataverseError('Dataverse rejected the request because duplicate detection matched an existing record.', { ...details, code: 'DUPLICATE_DETECTED' });
-  if (uncertainStatus(details.status) && details.outcome === 'failed') return new DataverseError(error.message, { ...details, outcome: 'unknown' });
+  if (details.status === 500 && hasServerCode(error, '0x80040333')) return copyServerError(new DataverseError('Dataverse rejected the request because duplicate detection matched an existing record.', { ...details, code: 'DUPLICATE_DETECTED' }), error);
+  if (uncertainStatus(details.status) && details.outcome === 'failed') return copyServerError(new DataverseError(error.message, { ...details, outcome: 'unknown' }), error);
   return error;
 }
 
 /** After a replay, a later authoritative answer cannot erase that an earlier attempt may have committed. */
 function unknownAfterReplay(error: unknown): unknown {
   if (!isDataverseError(error) || error.details.outcome === 'succeeded' || error.details.outcome === 'unknown') return error;
-  return new DataverseError(error.message, { ...error.details, outcome: 'unknown' });
+  return copyServerError(new DataverseError(error.message, { ...error.details, outcome: 'unknown' }), error);
 }
 
 function pause(delayMs: number, signal: AbortSignal | undefined, outcome: 'failed' | 'unknown'): Promise<void> {

@@ -12,6 +12,7 @@ import {
 import { httpError, invalidateRejectedToken, normalizeSendFailure } from '../internal/failures.js';
 import type { RawRequest } from '../client.js';
 import { deliverDiagnostic } from '../internal/diagnostics.js';
+import { engineExports } from '../internal/lazy.js';
 import { parseExactJson } from '../internal/exact-json.js';
 import type { BinaryDownloadResponse, BinaryRequest, BinaryTransport } from './types.js';
 import { validateExecutionOptions } from '../read/execution.js';
@@ -29,7 +30,7 @@ async function binaryTransport(state: ClientState): Promise<BinaryTransport> {
     return supplied;
   }
   if (state.transport === fetchTransport || state.transport === sessionFetchTransport) {
-    const { createFetchBinary } = await import('./fetch-binary.js');
+    const { createFetchBinary } = engineExports(await import('./fetch-binary.js'));
     return createFetchBinary(state.transport === sessionFetchTransport ? 'same-origin' : 'omit');
   }
   throw new DataverseError('This transport has no binary capability; supply a binary transport to use File and Image transfers.', { kind: 'configuration', feature: 'file', code: 'BINARY_TRANSPORT_UNAVAILABLE', outcome: 'not-submitted' });
@@ -51,7 +52,7 @@ export async function sendBinary(state: ClientState, request: BinaryRequest): Pr
     if (finished) return;
     finished = true;
     finishRequestLifetime(options.signal, lifetime);
-    finishRequestDiagnostic(state, lifecycle, error);
+    finishRequestDiagnostic(state, lifecycle, error, token);
   };
   try {
     token = (await getDataverseToken(context, lifetime.controller.signal)) ?? undefined;
@@ -66,10 +67,10 @@ export async function sendBinary(state: ClientState, request: BinaryRequest): Pr
     const normalized = lowerCaseHeaders(response.headers);
     lifecycle.status = response.status;
     lifecycle.headers = normalized;
-    if (!ACCEPTED.has(response.status)) throw await rejection(response.status, normalized, response.finalUrl, response.body, request.feature);
-    return Object.freeze({ status: response.status, headers: normalized, body: guard(response.body, context, lifetime, finish) });
+    if (!ACCEPTED.has(response.status)) throw await rejection(response.status, normalized, response.finalUrl, response.body, request.feature, token);
+    return Object.freeze({ status: response.status, headers: normalized, body: guard(response.body, context, lifetime, finish, token) });
   } catch (error) {
-    const normalized = normalizeSendFailure(error, context, lifetime);
+    const normalized = normalizeSendFailure(error, context, lifetime, token);
     if (isDataverseError(normalized) && normalized.details.status === 401 && state.auth.kind === 'bearer' && token) invalidateRejectedToken(state.auth, state.origin, token);
     finish(normalized);
     throw normalized;
@@ -88,14 +89,15 @@ function lowerCaseHeaders(source: Readonly<Record<string, string>>): Readonly<Re
 }
 
 /** A rejected status: read at most 64 KiB of its body to recover the safe OData code, then stop the transport. A 3xx is never followed. */
-async function rejection(status: number, headers: Readonly<Record<string, string>>, finalUrl: string, body: AsyncIterable<Uint8Array>, feature: 'file' | 'image'): Promise<DataverseError> {
+async function rejection(status: number, headers: Readonly<Record<string, string>>, finalUrl: string, body: AsyncIterable<Uint8Array>, feature: 'file' | 'image', token?: string): Promise<DataverseError> {
   const iterator = body[Symbol.asyncIterator]();
   const parts: Uint8Array[] = [];
   let size = 0;
+  let complete = false;
   try {
     while (size <= ERROR_BODY_BYTES) {
       const next = await iterator.next();
-      if (next.done) break;
+      if (next.done) { complete = true; break; }
       if (!(next.value instanceof Uint8Array)) break;
       parts.push(next.value);
       size += next.value.byteLength;
@@ -111,11 +113,11 @@ async function rejection(status: number, headers: Readonly<Record<string, string
       parsed = parseExactJson(new TextDecoder('utf-8', { fatal: true }).decode(joined), { maxSourceBytes: ERROR_BODY_BYTES });
     } catch { parsed = undefined; }
   }
-  return httpError({ status, headers, bodyText: '', finalUrl }, parsed, feature);
+  return httpError({ status, headers, bodyText: '', finalUrl }, parsed, feature, complete, token);
 }
 
 /** The caller-facing body: every pull re-checks cancellation and the timeout, chunks must be bytes, and `return()` always stops the transport and ends the request lifetime. */
-function guard(body: AsyncIterable<Uint8Array>, context: SendRequest, lifetime: RequestLifetime, finish: (error?: unknown) => void): AsyncIterableIterator<Uint8Array> {
+function guard(body: AsyncIterable<Uint8Array>, context: SendRequest, lifetime: RequestLifetime, finish: (error?: unknown) => void, token?: string): AsyncIterableIterator<Uint8Array> {
   const iterator = body[Symbol.asyncIterator]();
   const signal = lifetime.controller.signal;
   let stopped = false;
@@ -135,7 +137,7 @@ function guard(body: AsyncIterable<Uint8Array>, context: SendRequest, lifetime: 
         if (!(next.value instanceof Uint8Array)) throw new DataverseError('Transport returned a body chunk that is not bytes.', { kind: 'transport', code: 'TRANSPORT_RESPONSE_INVALID', outcome: 'unknown' });
         return { done: false, value: next.value };
       } catch (error) {
-        const normalized = normalizeSendFailure(error, context, lifetime);
+        const normalized = normalizeSendFailure(error, context, lifetime, token);
         await stop(normalized);
         throw normalized;
       }

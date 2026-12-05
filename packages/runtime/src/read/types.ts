@@ -271,7 +271,7 @@ export type MembershipFilterKey<Descriptor> = FilterKeysOfKinds<Descriptor, Excl
 /**
  * Fields usable with `eq`, `ne` and `column`: every filterable kind. Multi-select choices are not included; they expose only Dataverse functions.
  */
-export type EqualityFilterKey<Descriptor> = FilterKeysOfKinds<Descriptor, AllFilterKinds>;
+export type EqualityFilterKey<Descriptor> = FilterKeysOfKinds<Descriptor, AllFilterKinds | 'managedboolean'>;
 /** Fields usable with `orderBy`: readable fields of an orderable kind (memo and multi-select fields cannot be ordered). */
 export type SortKey<Descriptor> = ReadKeysOfKinds<Descriptor, Exclude<AllFilterKinds, 'memo'>>;
 /** Readable numeric fields (integer, double, bigint, decimal, money): the keys `sum` and `average` accept. */
@@ -293,7 +293,7 @@ type ChoiceOperand<Domain> = Domain extends { readonly id: infer Id extends stri
  */
 export type FilterOperandValue<Field> =
   Field extends { readonly kind: 'string' | 'memo' } ? string
-  : Field extends { readonly kind: 'boolean' } ? boolean
+  : Field extends { readonly kind: 'boolean' | 'managedboolean' } ? boolean
   : Field extends { readonly kind: 'integer' | 'double' } ? number
   : Field extends { readonly kind: 'bigint' } ? Int64String
   : Field extends { readonly kind: 'decimal' | 'money' } ? DecimalString

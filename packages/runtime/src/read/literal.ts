@@ -14,11 +14,15 @@ export interface FieldLike {
   readonly lookup?: { readonly kind: 'single' | 'polymorphic' };
 }
 
-const GUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+export const GUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const MAX_STRING_CHARS = 4_000;
 
 export function lookupWireName(logicalName: string): string { return `_${logicalName}_value`; }
-export function comparisonName(field: FieldLike): string { return field.kind === 'lookup' ? lookupWireName(field.logicalName) : field.logicalName; }
+export function comparisonName(field: FieldLike): string {
+  if (field.kind === 'lookup') return lookupWireName(field.logicalName);
+  if (field.kind === 'managedboolean') return `${field.logicalName}/Value`;
+  return field.logicalName;
+}
 
 export function odataString(value: string): string {
   if (value.length > MAX_STRING_CHARS) throw new RangeError('string literal too long');
@@ -41,26 +45,25 @@ export function serializeLiteral(field: FieldLike, value: unknown): Serialized {
     case 'string': case 'memo':
       if (typeof value !== 'string') throw new TypeError('expected a string');
       return { text: odataString(value), quoted: true };
-    case 'boolean':
+    case 'boolean': case 'managedboolean':
       if (typeof value !== 'boolean') throw new TypeError('expected a boolean');
       return { text: value ? 'true' : 'false', quoted: false };
     case 'integer':
       if (typeof value !== 'number' || !Number.isSafeInteger(value)) throw new TypeError('expected a safe integer');
-      return { text: String(Object.is(value, -0) ? 0 : value), quoted: false };
+      return { text: String(value), quoted: false };
     case 'double':
       if (typeof value !== 'number' || !Number.isFinite(value)) throw new TypeError('expected a finite number');
-      return { text: String(Object.is(value, -0) ? 0 : value), quoted: false };
+      return { text: String(value), quoted: false };
     case 'bigint':
       if (typeof value !== 'string') throw new TypeError('expected an Int64 string');
       return { text: int64(value), quoted: false };
     case 'decimal': case 'money':
       if (typeof value !== 'string') throw new TypeError('expected a decimal string');
       return { text: decimal(value), quoted: false };
-    case 'guid':
+    case 'guid': case 'lookup':
       return { text: guidText(value), quoted: false };
     case 'datetime': return { text: temporalText(field, value), quoted: false };
     case 'choice': return { text: String(choiceNumberFor(field, value, 'filter')), quoted: false };
-    case 'lookup': return { text: guidText(value), quoted: false };
     default:
       throw new TypeError('field kind is not comparable');
   }
@@ -118,9 +121,8 @@ export function canonicalDecimalFromToken(token: string): string | undefined {
   let point = integer.length + exponent;
   if (point <= 0) { digits = '0'.repeat(1 - point) + digits; point = 1; }
   else if (point > digits.length) digits += '0'.repeat(point - digits.length);
-  let whole = digits.slice(0, point).replace(/^0+(?=\d)/, '');
+  const whole = digits.slice(0, point).replace(/^0+(?=\d)/, '') || '0';
   const rest = digits.slice(point);
-  if (whole === '') whole = '0';
   const text = rest.length > 0 ? `${whole}.${rest}` : whole;
   return `${sign}${text}`;
 }

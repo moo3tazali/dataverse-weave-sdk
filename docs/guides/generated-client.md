@@ -10,7 +10,16 @@ Nothing in the generated folder talks to Dataverse. It is data and types, loaded
 
 ## What the folder contains
 
-`index.ts` re-exports the factory, the registry, the entity descriptors and the choice constants. The descriptors of selected operations are in `operations/index.ts`. `client.ts` is the one-function factory that calls the runtime's `createDataverseClient` with your schema applied last. `schema.ts` builds the registry. `entities/` holds one descriptor per table together with its `Row`, `Create` and `Update` types. `choices/` holds branded option constants and their domains. `operations/` appears when you select actions, functions or Custom APIs. `xrm.ts` and `forms/` appear only when you select forms, and the default `index.ts` never imports them, so a backend stays free of host types. The `.manifest.json` file records ownership and is never imported. [Codegen](codegen.md) covers how the folder is produced and protected.
+`server.ts` is the Node.js and NestJS entry point: its `createClient()` resolves `DATAVERSE_CONNECTION` (or your configured `connection.fromEnv` variable) when called without `url`/`auth`, and still accepts `{ timeoutMs }` or explicit `{ url, auth }`. `index.ts` and `client.ts` are portable (zero Node.js or XRM imports): `client.ts` holds the core `createClient({ url, auth })` factory, and `index.ts` re-exports that factory alongside the registry, entity descriptors, and choice constants. `schema.ts` builds the registry. `entities/` holds one descriptor per table together with its `Row`, `Create` and `Update` types. `choices/` holds branded option constants and their domains. `operations/` appears when you select actions, functions or Custom APIs. `xrm.ts` and `forms/` appear only when you select forms, and neither `index.ts` nor `server.ts` imports them, so a backend stays free of host types. The `.manifest.json` file records ownership and is never imported. [Codegen](codegen.md) covers how the folder is produced and protected.
+
+### Which generated entry point should I import?
+
+| Entry file | Safe in browsers? | When to use |
+| --- | --- | --- |
+| `./dataverse.generated/server.js` | **No** (imports `dataverse-weave/node`) | Node.js services, NestJS providers, CLIs, workers (`createClient()` reads `DATAVERSE_CONNECTION`). |
+| `./dataverse.generated/client.js` or `index.js` | Yes | Dataverse Web Resources, Vite dev/prod builds, standalone SPAs, Edge runtimes, or explicit `{ url, auth }` servers. |
+| `./dataverse.generated/xrm.js` | Yes (XRM host only) | Power Apps model-driven forms (`@types/xrm` required; exclude from backend `tsconfig.json`). |
+| `./dataverse.generated/operations/index.js` | Yes | Importing generated operation descriptors individually outside `client.operations.*`. |
 
 ## Metadata facts in the descriptors
 

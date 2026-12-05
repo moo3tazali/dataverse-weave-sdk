@@ -1,24 +1,11 @@
 import { isDataverseError, money, type CountResult } from 'dataverse-weave';
-import { clientCredentialsAuth } from 'dataverse-weave/node';
-import { Account, AccountState, createClient } from '../../dataverse.generated/index.js';
+import { Account, AccountState, createClient } from '../../dataverse.generated/server.js';
 
 // #region quickstart-client
-export interface ConnectionSettings {
-  readonly url: string;
-  readonly tenantId: string;
-  readonly clientId: string;
-  readonly clientSecret: string;
-}
 export type AppClient = ReturnType<typeof createClient>;
-export function connect(settings: ConnectionSettings): AppClient {
-  return createClient({
-    url: settings.url,
-    auth: clientCredentialsAuth({
-      tenantId: settings.tenantId,
-      clientId: settings.clientId,
-      clientSecret: settings.clientSecret,
-    }),
-  });
+/** Reads DATAVERSE_CONNECTION from the Node.js environment when called; keep one singleton client per process. */
+export function connect(): AppClient {
+  return createClient();
 }
 // #endregion quickstart-client
 
@@ -44,7 +31,7 @@ export async function listActiveAccounts(client: AppClient) {
 export async function createAndRename(client: AppClient) {
   const accounts = client.entity(Account);
   const created = await accounts.create({
-    newExternalref: 'EXT-1001',
+    newExternalref: 'EXT-1001', // This example's generated schema requires this custom field.
     name: 'Example Account',
     revenue: money('1250.25'),
   });
@@ -75,13 +62,18 @@ export async function createAccountOnce(client: AppClient, externalRef: string, 
     return 'created';
   } catch (error) {
     if (!isDataverseError(error)) throw error;
-    if (error.details.outcome !== 'unknown') {
-      // not-submitted or failed: the server holds no new row, so reporting it is safe
-      return 'not-created';
+    switch (error.details.outcome) {
+      case 'succeeded': return 'created';
+      case 'not-submitted':
+      case 'failed': return 'not-created';
+      case 'unknown':
+        try {
+          const existing = await accounts.get(accounts.byKey({ newExternalref: externalRef }), (q) => q.select('name'));
+          return existing === null ? 'still-unknown' : 'found-after-unknown-outcome';
+        } catch {
+          return 'still-unknown';
+        }
     }
-    // The request may have been committed. Look the row up by its alternate key instead of retrying the create.
-    const existing = await accounts.get(accounts.byKey({ newExternalref: externalRef }), (q) => q.select('name'));
-    return existing === null ? 'still-unknown' : 'found-after-unknown-outcome';
   }
 }
 // #endregion quickstart-failure

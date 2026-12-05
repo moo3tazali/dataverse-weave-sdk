@@ -1,0 +1,287 @@
+# Release workflow for dataverse-weave-sdk. It is inert until a maintainer enables it: the publish job runs only when the repository variable RELEASE_ENABLED is 'true',
+# only from refs/heads/main of the dataverse-weave-sdk repository, and only after an approval by a required reviewer of the npm-release environment.
+# No long-lived npm token is used anywhere: publication authenticates with npm trusted publishing (OIDC), bound to this repository, this workflow file and the npm-release environment.
+# The artifact that is published is the exact tarball the build job packed and hashed. It is never rebuilt in the publish job.
+# Verify the npm version and the trusted publishing requirements at release time (docs/project/release-process.md).
+name: release
+on:
+  workflow_dispatch:
+    inputs:
+      dist-tag:
+        description: Dist-tag to publish under. Prereleases use next; promotion to latest is a separate, later dispatch.
+        type: choice
+        options: [next, latest]
+        default: next
+      expected-sha:
+        description: Full 40-character commit SHA the release must be built from. The run fails unless the dispatched commit is exactly this commit.
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the repository, the ref and the expected commit
+        env:
+          EXPECTED_SHA: ${{ inputs.expected-sha }}
+          ACTUAL_SHA: ${{ github.sha }}
+          REF: ${{ github.ref }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          case "$REPOSITORY" in
+            moo3tazali/dataverse-weave-sdk) ;;
+            *) echo "::error::release runs only from the dataverse-weave-sdk repository" >&2; exit 1 ;;
+          esac
+          if [ "$REF" != "refs/heads/main" ]; then
+            echo "::error::release runs only from refs/heads/main" >&2
+            exit 1
+          fi
+          if ! [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::expected-sha must be a full 40-character commit SHA" >&2
+            exit 1
+          fi
+          if [ "$EXPECTED_SHA" != "$ACTUAL_SHA" ]; then
+            echo "::error::the dispatched commit does not match expected-sha" >&2
+            exit 1
+          fi
+  build:
+    needs: guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22.14.0
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npm run build:runtime
+      - run: npm run build:codegen
+      - run: npm run typecheck
+      - run: npm run api:check
+      - run: npm test
+      - name: Audit the production dependencies at low severity
+        run: npm audit --omit=dev --audit-level=low
+      - name: Pack the runtime and the codegen generator
+        run: |
+          mkdir -p tarballs
+          npm pack --workspace=packages/runtime --pack-destination=tarballs
+          npm pack --workspace=packages/codegen --pack-destination=tarballs
+      # The policy-aware advisory audit covers the lockfile and the exact packed tarballs. Publication needs this build job to pass, so it is a hard gate.
+      # The JSON report goes under the runner temp directory, outside tarballs/, so it is never part of the checksummed set.
+      - name: Policy-aware advisory audit of the lockfile and packed tarballs
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          runtime=(tarballs/dataverse-weave-[0-9]*.tgz)
+          codegen=(tarballs/dataverse-weave-codegen-*.tgz)
+          if [ "${#runtime[@]}" -ne 1 ]; then
+            echo "expected exactly one runtime tarball, found ${#runtime[@]}" >&2
+            exit 1
+          fi
+          if [ "${#codegen[@]}" -ne 1 ]; then
+            echo "expected exactly one codegen tarball, found ${#codegen[@]}" >&2
+            exit 1
+          fi
+          node scripts/audit-policy.mjs --tarball "${runtime[0]}" --tarball "${codegen[0]}" --out "$RUNNER_TEMP/audit-policy.json"
+      - name: Verify the release form of the packed tarballs
+        shell: bash
+        env:
+          DIST_TAG: ${{ inputs.dist-tag }}
+        run: |
+          set -euo pipefail
+          FORM_DIR="$RUNNER_TEMP/release-form"
+          rm -rf "$FORM_DIR"
+          mkdir -p "$FORM_DIR"
+          for tgz in tarballs/dataverse-weave-[0-9]*.tgz tarballs/dataverse-weave-codegen-*.tgz; do
+            tar -xzOf "$tgz" package/package.json > "$FORM_DIR/$(basename "$tgz" .tgz).json"
+          done
+          node <<'EOF'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const dir = process.env.RUNNER_TEMP + '/release-form';
+          const tag = process.env.DIST_TAG;
+          const problems = [];
+          const packages = fs.readdirSync(dir).filter((file) => file.endsWith('.json')).map((file) => JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')));
+          const names = packages.map((pkg) => pkg.name).sort();
+          if (JSON.stringify(names) !== JSON.stringify(['dataverse-weave', 'dataverse-weave-codegen'])) problems.push('package names must be exactly dataverse-weave and dataverse-weave-codegen (found ' + names.join(', ') + ')');
+          if (tag !== 'next' && tag !== 'latest') problems.push('dist-tag must be next or latest (found ' + tag + ')');
+          const runtime = packages.find((pkg) => pkg.name === 'dataverse-weave');
+          const codegen = packages.find((pkg) => pkg.name === 'dataverse-weave-codegen');
+          for (const pkg of packages) {
+            const id = pkg.name + '@' + pkg.version;
+            if (pkg.version !== runtime?.version) problems.push(id + ' must have the same version as dataverse-weave');
+            if (pkg.private !== undefined && pkg.private !== false) problems.push(id + ' must not be private');
+            const prerelease = String(pkg.version).includes('-');
+            if (tag === 'next' && !prerelease) problems.push(id + ' must be a prerelease for the next dist-tag');
+            if (tag === 'latest' && prerelease) problems.push(id + ' must not be a prerelease for the latest dist-tag');
+            if ('devDependencies' in pkg) problems.push(id + ' must not declare devDependencies');
+            const lifecycle = Object.keys(pkg.scripts ?? {}).filter((script) => /^(pre|post)?(install|prepare|publish|prepublishOnly|prepack|postpack)$/.test(script));
+            if (lifecycle.length > 0) problems.push(id + ' must not declare lifecycle scripts (' + lifecycle.join(', ') + ')');
+            if (pkg.license !== 'Apache-2.0') problems.push(id + ' must be licensed Apache-2.0');
+          }
+          if (codegen?.dependencies?.['dataverse-weave'] !== runtime?.version) problems.push('dataverse-weave-codegen must depend on dataverse-weave at exactly the runtime version');
+          if (problems.length > 0) {
+            for (const problem of problems) console.error('::error::' + problem);
+            process.exit(1);
+          }
+          console.log('release form verified for ' + names.join(', ') + ' under dist-tag ' + tag);
+          EOF
+      - name: Inspect the packed tarballs
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(tarballs/*.tgz)
+          if [ "${#files[@]}" -ne 2 ]; then
+            echo "::error::expected exactly two tarballs, found ${#files[@]}" >&2
+            exit 1
+          fi
+          LIST="$RUNNER_TEMP/tarball-entries.txt"
+          for tgz in "${files[@]}"; do
+            tar -tzf "$tgz" > "$LIST"
+            if [ ! -s "$LIST" ]; then
+              echo "::error::$tgz lists no entries" >&2
+              exit 1
+            fi
+            if ! grep -Fxq 'package/package.json' "$LIST"; then
+              echo "::error::$tgz does not contain package/package.json" >&2
+              exit 1
+            fi
+            rc=0; grep -Ev '^package/?$|^package/(package\.json|README\.md|LICENSE|CHANGELOG\.md|dist/)' "$LIST" > /dev/null || rc=$?
+            if [ "$rc" -ne 1 ]; then # 0: an entry is outside the allowlist; 2: the listing could not be read
+              echo "::error::$tgz has an entry outside the allowlist, or its listing could not be read (grep status $rc)" >&2
+              exit 1
+            fi
+            rc=0; grep -E '\.map$|\.env$|/test/|\.test\.' "$LIST" > /dev/null || rc=$?
+            if [ "$rc" -ne 1 ]; then # 0: a forbidden entry; 2: the listing could not be read
+              echo "::error::$tgz has a source map, test or environment file, or its listing could not be read (grep status $rc)" >&2
+              exit 1
+            fi
+          done
+      - name: Install the packed tarballs into an empty consumer and run the dvwe bin
+        shell: bash
+        run: |
+          set -euo pipefail
+          RT="$(ls "$GITHUB_WORKSPACE"/tarballs/dataverse-weave-[0-9]*.tgz)"
+          CG="$(ls "$GITHUB_WORKSPACE"/tarballs/dataverse-weave-codegen-*.tgz)"
+          CONSUMER="$RUNNER_TEMP/release-consumer"
+          rm -rf "$CONSUMER"
+          mkdir -p "$CONSUMER"
+          cd "$CONSUMER"
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund "$RT" "$CG"
+          npx --no-install dvwe --help
+      - name: Record the digests of the approved tarballs
+        run: (cd tarballs && sha256sum ./*.tgz > SHA256SUMS)
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-tarballs
+          path: |
+            tarballs/*.tgz
+            tarballs/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+  publish:
+    needs: build
+    if: ${{ vars.RELEASE_ENABLED == 'true' && github.ref == 'refs/heads/main' && github.repository == 'moo3tazali/dataverse-weave-sdk' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: npm-release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22.14.0
+      - name: Install the pinned npm version
+        run: npm install --global npm@11.15.0
+      - name: Assert the npm version supports trusted publishing
+        run: |
+          set -euo pipefail
+          NPM_VERSION="$(npm --version)" node <<'EOF'
+          const version = process.env.NPM_VERSION ?? '';
+          const [major, minor, patch] = version.split('.').map(Number);
+          const supported = major > 11 || (major === 11 && (minor > 5 || (minor === 5 && patch >= 1)));
+          if (!supported) {
+            console.error('::error::npm ' + version + ' is older than 11.5.1, the minimum for trusted publishing');
+            process.exit(1);
+          }
+          console.log('npm ' + version + ' supports trusted publishing');
+          EOF
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: release-tarballs
+          path: tarballs
+      - name: Verify the digests of the approved tarballs
+        working-directory: tarballs
+        run: sha256sum --check SHA256SUMS
+      - name: Publish the exact tarballs, runtime first
+        working-directory: tarballs
+        env:
+          DIST_TAG: ${{ inputs.dist-tag }}
+          EXPECTED_SHA: ${{ inputs.expected-sha }}
+          ACTUAL_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EXPECTED_SHA" != "$ACTUAL_SHA" ]; then
+            echo "::error::the dispatched commit does not match expected-sha" >&2
+            exit 1
+          fi
+          for tarball in dataverse-weave-[0-9]*.tgz dataverse-weave-codegen-*.tgz; do
+            test -f "$tarball"
+            PKG_JSON="$RUNNER_TEMP/publish-package.json"
+            tar -xzOf "$tarball" package/package.json > "$PKG_JSON"
+            name="$(node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).name' "$PKG_JSON")"
+            version="$(node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).version' "$PKG_JSON")"
+            local_integrity="sha512-$(openssl dgst -sha512 -binary "$tarball" | base64 -w0)"
+            set +e
+            remote_integrity="$(npm view "$name@$version" dist.integrity 2> "$RUNNER_TEMP/npm-view.err")"
+            view_status=$?
+            set -e
+            if [ "$view_status" -eq 0 ]; then
+              if [ "$remote_integrity" != "$local_integrity" ]; then
+                echo "::error::$name@$version is already published with a different integrity" >&2
+                exit 1
+              fi
+              set +e
+              tagged_version="$(npm view "$name" "dist-tags.$DIST_TAG" 2> "$RUNNER_TEMP/npm-tag.err")"
+              tag_status=$?
+              set -e
+              if [ "$tag_status" -ne 0 ] || [ "$tagged_version" != "$version" ]; then
+                echo "::error::$name@$version is published, but dist-tag $DIST_TAG does not point to it (it points to '${tagged_version:-nothing}')." >&2
+                echo "::error::Trusted publishing authorizes only npm publish, not npm dist-tag add. A maintainer must run, interactively with 2FA: npm dist-tag add $name@$version $DIST_TAG" >&2
+                exit 1
+              fi
+              echo "$name@$version is already published with the same integrity and dist-tag $DIST_TAG; nothing to do"
+              continue
+            fi
+            if ! grep -Eq 'E404' "$RUNNER_TEMP/npm-view.err"; then
+              echo "::error::npm view failed for $name@$version" >&2
+              cat "$RUNNER_TEMP/npm-view.err" >&2
+              exit 1
+            fi
+            npm publish "./$tarball" --provenance --access public --tag "$DIST_TAG"
+            published_integrity=""
+            for attempt in 1 2 3 4 5 6; do
+              published_integrity="$(npm view "$name@$version" dist.integrity 2> /dev/null || true)"
+              if [ "$published_integrity" = "$local_integrity" ]; then
+                break
+              fi
+              sleep 10
+            done
+            if [ "$published_integrity" != "$local_integrity" ]; then
+              echo "::error::$name@$version is on the registry with an integrity that differs from the packed tarball" >&2
+              exit 1
+            fi
+          done

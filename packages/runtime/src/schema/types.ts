@@ -82,6 +82,28 @@ export interface StringFieldDescriptor extends FieldCommon {
 export interface BooleanFieldDescriptor extends FieldCommon {
   /** Discriminant for a boolean column. */
   readonly kind: 'boolean' }
+/** A Dataverse `BooleanManagedProperty` complex value as read from the Web API. */
+export interface BooleanManagedProperty {
+  /** The boolean setting of the managed property (`Value` on the wire). */
+  readonly value: boolean;
+  /** Whether the managed property value can be changed (`CanBeChanged` on the wire). */
+  readonly canBeChanged: boolean;
+  /** Logical name of the managed property (`ManagedPropertyLogicalName` on the wire), or `null` when absent. */
+  readonly managedPropertyLogicalName: string | null;
+}
+/** Supported write shape for a Dataverse `BooleanManagedProperty` column. */
+export interface BooleanManagedPropertyWrite {
+  /** The boolean setting to write (`Value` on the wire). */
+  readonly value: boolean;
+  /** Optional: whether the managed property value can be changed (`CanBeChanged` on the wire). */
+  readonly canBeChanged?: boolean;
+  /** Optional: logical name of the managed property (`ManagedPropertyLogicalName` on the wire). */
+  readonly managedPropertyLogicalName?: string;
+}
+/** A boolean-backed Dataverse managed property (`BooleanManagedProperty`) column. */
+export interface ManagedBooleanFieldDescriptor extends FieldCommon {
+  /** Discriminant for a boolean managed property column. */
+  readonly kind: 'managedboolean' }
 /** A whole-number or binary floating-point column, read and written as a JavaScript `number`. */
 export interface NumberFieldDescriptor extends FieldCommon {
   /** `integer` for whole numbers, `double` for binary floating point. */
@@ -137,7 +159,7 @@ export interface LookupFieldDescriptor<Header extends SingleLookupHeader<string>
 }
 /** Any column descriptor; `kind` tells them apart. */
 export type FieldDescriptor =
-  | StringFieldDescriptor | BooleanFieldDescriptor | NumberFieldDescriptor | Int64FieldDescriptor | DecimalFieldDescriptor
+  | StringFieldDescriptor | BooleanFieldDescriptor | ManagedBooleanFieldDescriptor | NumberFieldDescriptor | Int64FieldDescriptor | DecimalFieldDescriptor
   | DateTimeFieldDescriptor | GuidFieldDescriptor | ChoiceFieldDescriptor | LookupFieldDescriptor;
 
 /** Relationships are keyed by Web API navigation property name and carry only shallow target headers. */
@@ -241,6 +263,7 @@ interface StaticValueMap {
   readonly string: string;
   readonly memo: string;
   readonly boolean: boolean;
+  readonly managedboolean: BooleanManagedProperty;
   readonly integer: number;
   readonly double: number;
   readonly bigint: Int64String;
@@ -248,7 +271,10 @@ interface StaticValueMap {
   readonly money: DecimalString;
   readonly guid: UnscopedGuid;
 }
-interface StaticWriteMap extends Omit<StaticValueMap, 'guid'> { readonly guid: UnscopedGuid | AnyEntityGuid }
+interface StaticWriteMap extends Omit<StaticValueMap, 'guid' | 'managedboolean'> {
+  readonly guid: UnscopedGuid | AnyEntityGuid;
+  readonly managedboolean: BooleanManagedPropertyWrite;
+}
 
 type ReadDynamic<Field> =
   Field extends { readonly kind: 'datetime'; readonly behavior: infer Behavior } ? DateValue<Behavior>

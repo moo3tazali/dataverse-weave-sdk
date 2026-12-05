@@ -12,7 +12,7 @@ A type improvement is not automatically a major change. If a new declaration rej
 
 ## Before 1.0
 
-While the major version is 0, breaking proposals use a minor release, always with a written migration note, and a patch release stays compatible. Pin an exact `0.x` or prerelease version. `1.0` is frozen only after packed fixtures, live pilots on real hosts and every required gate have passed. This offline Beta release candidate (`0.1.0-beta.1`, intended future npm dist-tag `next`) has not yet been published to npm or validated in a live pilot.
+While the major version is 0, breaking proposals use a minor release, always with a written migration note, and a patch release stays compatible. Pin an exact `0.x` or prerelease version. `1.0` is frozen only after packed fixtures, live pilots on real hosts and every required gate have passed. The public Beta (`0.1.0-beta.1`) is available under `next`. Live project pilot validation remains a stable-release requirement.
 
 ## Generated code and the runtime
 

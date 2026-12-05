@@ -24,9 +24,13 @@ import type { validateReadRetryPolicy } from '../retry/policy.js';
 import { JsonText, MimeText } from './json-body.js';
 import type { LongQueryCapability } from './long-query.js';
 import type { Capability } from '../capability.js';
+import { engineExports } from './lazy.js';
 
-/** The failure interpretation loads only after a failure (see failures.ts). */
-const failures = () => import('./failures.js');
+/**
+ * The failure interpretation loads only after a failure (see failures.ts). Under the CommonJS build `import()` yields `{ default: module.exports }`
+ * without named bindings, so the namespace goes through `engineExports` like every other lazily loaded module.
+ */
+export const failures = () => import('./failures.js').then(engineExports);
 
 export interface ClientState {
   readonly capabilities: readonly Capability[];
@@ -79,7 +83,7 @@ export interface AttemptOptions {
   readonly feature?: ErrorFeature;
   readonly passStatuses?: readonly number[];
   /** Replaces the default JSON decoding (outer batch envelopes, unwrapped long reads). It must throw for any response it does not accept. */
-  readonly decode?: (response: HttpResponse) => RawResponse | Promise<RawResponse>;
+  readonly decode?: (response: HttpResponse, token: string | undefined) => RawResponse | Promise<RawResponse>;
 }
 
 /** One dispatched attempt: token, send, bounded decode, normalized outcome and diagnostics. Shared by raw and typed reads. */
@@ -101,21 +105,20 @@ export async function runRequest<Decoded = unknown>(state: ClientState, input: R
       },
       onResponse: (response) => { lifecycle.status = response.status; lifecycle.headers = response.headers; },
     });
-    lifecycle.status = response.status;
-    lifecycle.headers = response.headers;
-    const raw = await (options.decode ?? ((sent: HttpResponse) => decodeOrThrow(state, sent, options)))(response);
+    const decode = options.decode;
+    const raw = await (decode ? decode(response, accessTokenUsed) : decodeOrThrow(state, response, options, accessTokenUsed));
     const body = input.decode ? input.decode(raw) : raw.body;
-    finishRequestDiagnostic(state, lifecycle);
+    finishRequestDiagnostic(state, lifecycle, undefined, accessTokenUsed);
     return Object.freeze({ ...raw, body: body as Decoded });
   }
   catch (error) {
     if (isDataverseError(error) && error.details.status === 401 && state.auth.kind === 'bearer' && accessTokenUsed) (await failures()).invalidateRejectedToken(state.auth, state.origin, accessTokenUsed);
-    finishRequestDiagnostic(state, lifecycle, error);
+    finishRequestDiagnostic(state, lifecycle, error, accessTokenUsed);
     throw error;
   }
 }
 
-export function finishRequestDiagnostic(state: ClientState, lifecycle: RequestDiagnosticState, error?: unknown): void {
+export function finishRequestDiagnostic(state: ClientState, lifecycle: RequestDiagnosticState, error?: unknown, token?: string): void {
   if (lifecycle.startedAt === undefined || lifecycle.ended) return;
   lifecycle.ended = true;
   const details = isDataverseError(error) ? error.details : undefined;
@@ -125,8 +128,8 @@ export function finishRequestDiagnostic(state: ClientState, lifecycle: RequestDi
     type: 'request-end',
     durationMs: elapsedMilliseconds(lifecycle.startedAt),
     ...(status === undefined ? {} : { status }),
-    ...diagnosticCorrelation(headers?.req_id ?? details?.requestIds?.req_id, 'requestId'),
-    ...diagnosticCorrelation(headers?.['x-ms-service-request-id'] ?? details?.requestIds?.['x-ms-service-request-id'], 'serviceRequestId'),
+    ...diagnosticCorrelation(headers?.req_id ?? details?.requestIds?.req_id, 'requestId', token),
+    ...diagnosticCorrelation(headers?.['x-ms-service-request-id'] ?? details?.requestIds?.['x-ms-service-request-id'], 'serviceRequestId', token),
     ...(details ? { errorKind: details.kind, errorCode: details.code } : {}),
   });
 }
@@ -136,19 +139,20 @@ export function elapsedMilliseconds(startedAt: number): number {
   return Number.isFinite(elapsed) ? Math.max(0, elapsed) : 0;
 }
 
-export function diagnosticCorrelation(value: string | undefined, field: 'requestId' | 'serviceRequestId'): Partial<Pick<Extract<SafeDiagnosticEvent, { type: 'request-end' }>, 'requestId' | 'serviceRequestId'>> {
-  if (!value || !/^[0-9a-f-]{16,64}$/i.test(value)) return {};
+export function diagnosticCorrelation(value: string | undefined, field: 'requestId' | 'serviceRequestId', token?: string): Partial<Pick<Extract<SafeDiagnosticEvent, { type: 'request-end' }>, 'requestId' | 'serviceRequestId'>> {
+  if (!value || (token && value.includes(token)) || !/^[0-9a-f-]{16,64}$/i.test(value)) return {};
   return field === 'requestId' ? { requestId: value } : { serviceRequestId: value };
 }
 
 async function sendOne(requestContext: SendRequest): Promise<HttpResponse> {
   const lifetime = startRequestLifetime(requestContext.input.signal, requestContext.state.timeoutMs);
+  let token: string | null = null;
   try {
-    const token = await getDataverseToken(requestContext, lifetime.controller.signal);
+    token = await getDataverseToken(requestContext, lifetime.controller.signal);
     requestContext.rememberToken(token ?? undefined);
     return await dispatchRawRequest(requestContext, token, lifetime);
   } catch (error) {
-    throw (await failures()).normalizeSendFailure(error, requestContext, lifetime);
+    throw (await failures()).normalizeSendFailure(error, requestContext, lifetime, token ?? undefined);
   } finally {
     finishRequestLifetime(requestContext.input.signal, lifetime);
   }
@@ -194,7 +198,7 @@ async function dispatchRawRequest(context: SendRequest, token: string | null, li
   const request: HttpRequest = { method: input.method, url: url.href, headers, ...(bodyText === undefined ? {} : { body: bodyText }), signal: lifetime.controller.signal, intent, maxResponseBytes: state.maxResponseBytes };
   lifetime.dispatchStarted = true;
   context.onDispatched(request);
-  const response = normalizeTransportResponse(await waitForSignal(state.transport.send(request), lifetime.controller.signal));
+  const response = normalizeTransportResponse(await waitForSignal(state.transport.send(request), lifetime.controller.signal), context.profile !== 'raw' && token);
   validateResponseOrigin(state.origin, response);
   context.onResponse(response);
   enforceResponseLimit(state.maxResponseBytes, response);
@@ -229,7 +233,7 @@ export function waitForSignal<Value>(pending: Promise<Value>, signal: AbortSigna
   });
 }
 
-function normalizeTransportResponse(response: HttpResponse): HttpResponse {
+function normalizeTransportResponse(response: HttpResponse, token: string | null | false): HttpResponse {
   if (!response || !Number.isSafeInteger(response.status) || response.status < 100 || response.status > 599 || typeof response.bodyText !== 'string' || typeof response.finalUrl !== 'string' || !response.headers || typeof response.headers !== 'object' || Array.isArray(response.headers)) {
     throw new DataverseError('Transport returned an invalid response.', { kind: 'transport', code: 'TRANSPORT_RESPONSE_INVALID', outcome: 'unknown' });
   }
@@ -240,6 +244,7 @@ function normalizeTransportResponse(response: HttpResponse): HttpResponse {
     if (Object.hasOwn(headers, key)) throw new DataverseError('Transport returned conflicting response headers.', { kind: 'transport', code: 'TRANSPORT_RESPONSE_INVALID', outcome: 'unknown' });
     headers[key] = value;
   }
+  if (token) for (const name of ['req_id', 'x-ms-service-request-id']) if (headers[name]?.includes(token)) delete headers[name];
   return Object.freeze({ status: response.status, bodyText: response.bodyText, finalUrl: response.finalUrl, headers: Object.freeze(headers) });
 }
 
@@ -268,10 +273,10 @@ function serializeRawBody(body: unknown): string | undefined {
 }
 
 /** The ordinary decode: bounded exact JSON for a success or an accepted status, otherwise the stable HTTP error. */
-export async function decodeOrThrow(state: ClientState, response: HttpResponse, options: Pick<AttemptOptions, 'passStatuses' | 'feature'>): Promise<RawResponse> {
+export async function decodeOrThrow(state: ClientState, response: HttpResponse, options: Pick<AttemptOptions, 'passStatuses' | 'feature'>, token?: string): Promise<RawResponse> {
   const passed = options.passStatuses?.includes(response.status) === true;
   const raw = decodeResponse(response, state.maxResponseBytes, passed);
-  if ((response.status < 200 || response.status >= 300) && !passed) throw (await failures()).httpError(response, raw.body, options.feature);
+  if ((response.status < 200 || response.status >= 300) && !passed) throw (await failures()).httpError(response, raw.body, options.feature, true, token);
   return raw;
 }
 

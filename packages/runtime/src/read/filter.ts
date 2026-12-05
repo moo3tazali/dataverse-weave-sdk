@@ -63,8 +63,9 @@ function make(node: Node, ctx: FilterContext): Predicate {
   return predicate;
 }
 
-const ORDERED = new Set(['string', 'integer', 'double', 'bigint', 'decimal', 'money', 'datetime']);
 const NUMERIC = new Set(['integer', 'double', 'bigint', 'decimal', 'money']);
+const RANGE = new Set([...NUMERIC, 'datetime']);
+const ORDERED = new Set([...RANGE, 'string']);
 
 function operandPath(field: FieldView): readonly string[] { return ['where', field.logicalName]; }
 
@@ -99,30 +100,29 @@ function filterField(ctx: FilterContext, selector: unknown): FieldView {
   return resolveField(ctx.descriptor, selector, 'filter', ['where']);
 }
 
-function requireKinds(field: FieldView, allowed: ReadonlySet<string>, code: string, message: string): void {
-  if (!allowed.has(field.kind)) throw queryError(code, message, operandPath(field));
+function requireKinds(field: FieldView, allowed: ReadonlySet<string>, message: string): void {
+  if (!allowed.has(field.kind)) throw queryError('FILTER_OPERATOR_UNSUPPORTED', message, operandPath(field));
 }
-const NOT_MULTI = new Set(['string', 'memo', 'boolean', 'integer', 'double', 'bigint', 'decimal', 'money', 'datetime', 'guid', 'choice', 'lookup']);
-const MEMBERSHIP = new Set(['string', 'memo', 'integer', 'double', 'bigint', 'decimal', 'money', 'datetime', 'guid', 'choice', 'lookup']);
 const TEXT = new Set(['string', 'memo']);
-const RANGE = new Set(['integer', 'double', 'bigint', 'decimal', 'money', 'datetime']);
+const MEMBERSHIP = new Set([...TEXT, ...RANGE, 'guid', 'choice', 'lookup']);
+const NOT_MULTI = new Set([...MEMBERSHIP, 'boolean', 'managedboolean']);
 
 function compare(ctx: FilterContext, op: 'eq' | 'ne' | 'gt' | 'ge' | 'lt' | 'le', selector: unknown, value: unknown): Predicate {
   const field = filterField(ctx, selector);
-  if (op === 'eq' || op === 'ne') requireKinds(field, NOT_MULTI, 'FILTER_OPERATOR_UNSUPPORTED', 'This field category does not support equality comparison; use Dataverse query functions for multi-select choices.');
-  else requireKinds(field, ORDERED, 'FILTER_OPERATOR_UNSUPPORTED', 'Ordered comparison requires an ordered field category.');
+  if (op === 'eq' || op === 'ne') requireKinds(field, NOT_MULTI, 'This field category does not support equality comparison; use Dataverse query functions for multi-select choices.');
+  else requireKinds(field, ORDERED, 'Ordered comparison requires an ordered field category.');
   return make({ t: 'cmp', op, field: comparisonName(field), value: resolveOperand(ctx, field, value) }, ctx);
 }
 
 function textFunction(ctx: FilterContext, fn: 'contains' | 'startswith' | 'endswith', selector: unknown, value: unknown): Predicate {
   const field = filterField(ctx, selector);
-  requireKinds(field, TEXT, 'FILTER_OPERATOR_UNSUPPORTED', 'String functions accept string fields only.');
+  requireKinds(field, TEXT, 'String functions accept string fields only.');
   return make({ t: 'str', fn, field: field.logicalName, value: resolveOperand(ctx, field, value) }, ctx);
 }
 
 function listFunction(ctx: FilterContext, name: 'In' | 'NotIn', selector: unknown, values: unknown): Predicate {
   const field = filterField(ctx, selector);
-  requireKinds(field, MEMBERSHIP, 'FILTER_OPERATOR_UNSUPPORTED', 'This field category does not support list membership.');
+  requireKinds(field, MEMBERSHIP, 'This field category does not support list membership.');
   if (!Array.isArray(values) || values.length === 0) throw queryError('FILTER_LIST_EMPTY', 'A membership list needs at least one value.', operandPath(field));
   if (values.length > MAX_LIST_VALUES) throw queryError('FILTER_LIST_TOO_LONG', 'The membership list exceeds the supported size.', operandPath(field));
   const items = (values as unknown[]).map((value) => {
@@ -130,17 +130,21 @@ function listFunction(ctx: FilterContext, name: 'In' | 'NotIn', selector: unknow
     try { return arrayElementText(serializeLiteral(field, value), value, field); }
     catch (error) { throw fieldFailure(error, 'FILTER_VALUE_INVALID', operandPath(field)); }
   });
-  return make({ t: 'fn', call: `Microsoft.Dynamics.CRM.${name}(PropertyName='${field.logicalName}',PropertyValues=[${items.join(',')}])`, negate: false }, ctx);
+  return arrayFunction(ctx, field, name, items);
 }
 
 function between(ctx: FilterContext, selector: unknown, low: unknown, high: unknown): Predicate {
   const field = filterField(ctx, selector);
-  requireKinds(field, RANGE, 'FILTER_OPERATOR_UNSUPPORTED', 'between requires a numeric or temporal field.');
+  requireKinds(field, RANGE, 'between requires a numeric or temporal field.');
   const items = [low, high].map((value) => {
     try { return arrayElementText(serializeLiteral(field, value), value, field); }
     catch (error) { throw fieldFailure(error, 'FILTER_VALUE_INVALID', operandPath(field)); }
   });
-  return make({ t: 'fn', call: `Microsoft.Dynamics.CRM.Between(PropertyName='${field.logicalName}',PropertyValues=[${items.join(',')}])`, negate: false }, ctx);
+  return arrayFunction(ctx, field, 'Between', items);
+}
+
+function arrayFunction(ctx: FilterContext, field: FieldView, name: string, items: readonly string[]): Predicate {
+  return make({ t: 'fn', call: `Microsoft.Dynamics.CRM.${name}(PropertyName='${field.logicalName}',PropertyValues=[${items.join(',')}])`, negate: false }, ctx);
 }
 
 function combine(ctx: FilterContext, op: 'and' | 'or', items: readonly unknown[]): Predicate {
@@ -179,27 +183,29 @@ function dataverseFunction(ctx: FilterContext, descriptor: unknown, args: unknow
   if (typeof args !== 'object' || args === null) throw queryError('FILTER_FUNCTION_INVALID', 'Function arguments are required.', ['where', fn.name]);
   const record = args as { readonly field?: unknown; readonly value?: unknown };
   const field = filterField(ctx, record.field);
-  const wanted = fn.field === 'datetime' ? 'datetime' : fn.field === 'lookup' ? 'lookup' : fn.field === 'multichoice' ? 'multichoice' : 'integer';
+  const category = fn.field;
+  const wanted = category === 'datetime' || category === 'lookup' || category === 'multichoice' ? category : 'integer';
   if (field.kind !== wanted) throw queryError('FILTER_FUNCTION_FIELD_INVALID', `${fn.name} requires a ${wanted} field.`, ['where', field.logicalName]);
   const base = `Microsoft.Dynamics.CRM.${fn.name}(PropertyName='${field.logicalName}'`;
+  const call = (argument = '') => make({ t: 'fn', call: `${base}${argument})`, negate: false }, ctx);
   const fail = (reason: string): never => { throw queryError('FILTER_FUNCTION_VALUE_INVALID', `${fn.name}: ${reason}.`, ['where', field.logicalName]); };
   const hasValue = Object.hasOwn(record, 'value');
-  if (fn.value === 'none') { if (hasValue) fail('this function takes no value'); return make({ t: 'fn', call: `${base})`, negate: false }, ctx); }
+  if (fn.value === 'none') { if (hasValue) fail('this function takes no value'); return call(); }
   if (!hasValue) fail('a value is required');
   const value = record.value;
   switch (fn.value) {
     case 'integer':
       if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0 || value > 2_147_483_647) fail('expected a non-negative 32-bit integer');
-      return make({ t: 'fn', call: `${base},PropertyValue=${String(value)})`, negate: false }, ctx);
+      return call(`,PropertyValue=${String(value)}`);
     case 'date': {
       let text: string;
       try { text = serializeLiteral({ kind: 'datetime', logicalName: field.logicalName, behavior: 'DateOnly' }, value).text; }
       catch { return fail('expected a DateOnly value'); }
-      return make({ t: 'fn', call: `${base},PropertyValue='${text}')`, negate: false }, ctx);
+      return call(`,PropertyValue='${text}'`);
     }
     case 'lookup-guid':
       // PropertyValue is Edm.String in the Microsoft reference (Above/Under/...: syntax example PropertyValue=@p2 with @p2='value'), so the GUID travels as a quoted string.
-      try { return make({ t: 'fn', call: `${base},PropertyValue='${serializeLiteral(field, value).text}')`, negate: false }, ctx); }
+      try { return call(`,PropertyValue='${serializeLiteral(field, value).text}'`); }
       catch { return fail('expected a GUID'); }
     case 'field-range': {
       if (!Array.isArray(value) || value.length !== 2) fail('expected a [low, high] pair');
@@ -209,11 +215,11 @@ function dataverseFunction(ctx: FilterContext, descriptor: unknown, args: unknow
       const list = value as unknown;
       if (!Array.isArray(list) || list.length === 0 || list.length > 150) fail('expected 1 to 150 choice values');
       const items = (list as unknown[]).map((entry) => { try { return arrayElementText(serializeLiteral({ ...field, kind: 'choice' } as FieldLike, entry), entry, field); } catch { return fail('invalid choice value'); } });
-      return make({ t: 'fn', call: `${base},PropertyValues=[${items.join(',')}])`, negate: false }, ctx);
+      return call(`,PropertyValues=[${items.join(',')}]`);
     }
     case 'period-year': {
       if (!Array.isArray(value) || value.length !== 2 || !(value as unknown[]).every((part) => typeof part === 'number' && Number.isSafeInteger(part) && part >= 0 && part <= 9999)) fail('expected [period, year] integers');
-      return make({ t: 'fn', call: `${base},PropertyValues=[${(value as number[]).map((part) => JSON.stringify(String(part))).join(',')}])`, negate: false }, ctx);
+      return call(`,PropertyValues=[${(value as number[]).map((part) => JSON.stringify(String(part))).join(',')}]`);
     }
     default: return fail('unsupported value kind');
   }
@@ -222,6 +228,8 @@ function dataverseFunction(ctx: FilterContext, descriptor: unknown, args: unknow
 export interface RuntimeFilterBuilder { [method: string]: (...args: never[]) => unknown }
 
 export function createFilterBuilder(ctx: FilterContext): RuntimeFilterBuilder {
+  const nullTest = (field: unknown, negate: boolean) =>
+    make({ t: 'null', field: comparisonName(filterField(ctx, field)), negate }, ctx);
   const builder = {
     eq: (field: unknown, value: unknown) => compare(ctx, 'eq', field, value),
     ne: (field: unknown, value: unknown) => compare(ctx, 'ne', field, value),
@@ -229,8 +237,8 @@ export function createFilterBuilder(ctx: FilterContext): RuntimeFilterBuilder {
     ge: (field: unknown, value: unknown) => compare(ctx, 'ge', field, value),
     lt: (field: unknown, value: unknown) => compare(ctx, 'lt', field, value),
     le: (field: unknown, value: unknown) => compare(ctx, 'le', field, value),
-    isNull: (field: unknown) => make({ t: 'null', field: comparisonName(filterField(ctx, field)), negate: false }, ctx),
-    isNotNull: (field: unknown) => make({ t: 'null', field: comparisonName(filterField(ctx, field)), negate: true }, ctx),
+    isNull: (field: unknown) => nullTest(field, false),
+    isNotNull: (field: unknown) => nullTest(field, true),
     contains: (field: unknown, text: unknown) => textFunction(ctx, 'contains', field, text),
     startsWith: (field: unknown, text: unknown) => textFunction(ctx, 'startswith', field, text),
     endsWith: (field: unknown, text: unknown) => textFunction(ctx, 'endswith', field, text),
@@ -274,7 +282,10 @@ export function serializeNode(node: Node, depth = 0, scope = ''): string {
     case 'str': return `${node.fn}(${prefix}${node.field},${operand(node.value)})`;
     case 'fn': return node.call;
     case 'not': return `not(${serializeNode(node.item, depth, scope)})`;
-    case 'bool': return node.items.map((item) => (item.t === 'bool' ? `(${serializeNode(item, depth, scope)})` : serializeNode(item, depth, scope))).join(` ${node.op} `);
+    case 'bool': return node.items.map((item) => {
+      const text = serializeNode(item, depth, scope);
+      return item.t === 'bool' ? `(${text})` : text;
+    }).join(` ${node.op} `);
     case 'lambda': {
       const variable = `o${depth + 1}`;
       return `${prefix}${node.navigation}/${node.op}(${variable}:${serializeNode(node.child, depth + 1, variable)})`;

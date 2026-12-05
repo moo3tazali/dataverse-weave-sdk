@@ -31,6 +31,8 @@ export interface RawAttribute {
   readonly validForCreate: boolean;
   readonly validForUpdate: boolean;
   readonly validForAdvancedFind: boolean;
+  /** `IsValidODataAttribute`: whether the column is exposed as a property in the OData Web API. Absent on older or partial responses. */
+  readonly validForOData?: boolean;
   readonly requiredLevel: string;
   readonly attributeOf?: string;
   readonly sourceType: number;
@@ -48,6 +50,8 @@ export interface RawAttribute {
   /** Image columns: `CanStoreFullImage` and `IsPrimaryImage`. */
   readonly canStoreFullImage?: boolean;
   readonly isPrimaryImage?: boolean;
+  /** ManagedProperty columns: `ValueAttributeTypeCode` from `ManagedPropertyAttributeMetadata`. */
+  readonly managedPropertyValueType?: string;
   /** `DisplayName` and `Description` in the requested label language. Present only when labels were requested and the response carried a usable label. */
   readonly displayName?: string;
   readonly description?: string;
@@ -262,6 +266,7 @@ export function parseAttribute(value: unknown, path: string, labelLanguage?: num
   const logicalName = attributeName(source, path);
   const schemaName = optStr(source.SchemaName, `${path}.SchemaName`, NAME);
   if (schemaName === undefined || typeof source.IsCustomAttribute !== 'boolean') throw fail('metadata', 'CODEGEN_METADATA_INCOMPLETE', `Attribute ${logicalName} does not report its SchemaName or IsCustomAttribute; the environment response is incomplete.`);
+  const validForOData = optBool(source.IsValidODataAttribute, `${path}.IsValidODataAttribute`);
   return {
     logicalName,
     schemaName,
@@ -272,6 +277,7 @@ export function parseAttribute(value: unknown, path: string, labelLanguage?: num
     validForCreate: boolOf(source.IsValidForCreate, `${path}.IsValidForCreate`),
     validForUpdate: boolOf(source.IsValidForUpdate, `${path}.IsValidForUpdate`),
     validForAdvancedFind: managed(source.IsValidForAdvancedFind, `${path}.IsValidForAdvancedFind`) === true,
+    ...(validForOData === undefined ? {} : { validForOData }),
     requiredLevel: strOf(managed(source.RequiredLevel, `${path}.RequiredLevel`), `${path}.RequiredLevel.Value`),
     ...(attributeOf === undefined ? {} : { attributeOf }),
     sourceType,

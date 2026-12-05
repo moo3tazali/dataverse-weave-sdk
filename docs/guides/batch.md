@@ -11,6 +11,8 @@ import { Account, Contact, type Schema } from '../../dataverse.generated/index.j
 
 A batch is built from the client you pass, including a client derived with `withCaller`. It offers three methods. `atomic(build)` stages one changeset (all-or-nothing) and runs it. `plan(build)` composes ordered top-level requests, reads and explicit changesets without running anything. `execute(plan)` runs a plan.
 
+For an authoritatively correlated failed operation, `getServerErrorDetails(operation.error)` retrieves optional untrusted server evidence. Default report serialization remains safe. A rolled-back sibling does not inherit the failed member’s server message; uncorrelated failures are not attributed to a member. Apply the disclosure policy described in [Errors and outcomes](errors.md#original-dataverse-error-evidence).
+
 ## Which tables can be in a changeset
 
 A changeset is all-or-nothing only on **standard** tables. The generated schema records each table's kind from its metadata (`TableType` and the data provider), and the SDK refuses to stage a create, update, delete, associate or disassociate for any other table inside `atomic` or `changeset`, before anything is sent: `TABLE_ATOMIC_UNSUPPORTED` (kind `configuration`, outcome `not-submitted`, feature `batch`). Dataverse documents that a changeset on an elastic table is accepted but not atomic, and virtual tables depend on their provider. A table whose kind the schema does not establish (a hand-written schema, or an older generated one) is not assumed to be standard: regenerate, or declare `header.profile` yourself. Requests outside a changeset have no such requirement.

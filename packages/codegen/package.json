@@ -25,6 +25,14 @@
     "node": ">=22.14"
   },
   "license": "Apache-2.0",
+  "author": "Moataz Ali",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/moo3tazali/dataverse-weave-sdk.git",
+    "directory": "packages/codegen"
+  },
+  "homepage": "https://github.com/moo3tazali/dataverse-weave-sdk#readme",
+  "bugs": "https://github.com/moo3tazali/dataverse-weave-sdk/issues",
   "description": "Code generator for dataverse-weave: typed table, choice, operation and form definitions from Dataverse metadata and FormXML",
   "keywords": [
     "dataverse",

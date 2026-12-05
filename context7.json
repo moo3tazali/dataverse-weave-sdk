@@ -1,0 +1,23 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "Dataverse Weave",
+  "description": "Typed TypeScript SDK and code generator for Microsoft Dataverse.",
+  "excludeFolders": [
+    ".github",
+    ".changeset",
+    "api",
+    "packages",
+    "probes",
+    "scripts",
+    "security"
+  ],
+  "rules": [
+    "For Node.js and NestJS, import createClient from ./dataverse.generated/server.js and call it after DATAVERSE_CONNECTION is available to the process.",
+    "For browsers, import ./dataverse.generated/client.js and use host session auth or app-owned delegated auth. Never import server.js or dataverse-weave/node in browsers.",
+    "For local Vite development, keep DATAVERSE_CONNECTION and token acquisition in the Node-only loopback proxy. Never put credentials in VITE_* variables.",
+    "For model-driven form scripts, use ./dataverse.generated/xrm.js and the documented dataverse-weave/xrm host entry points.",
+    "Run npx dvwe init and npx dvwe generate. Use npx dvwe generate --offline with the committed schema snapshot. Regenerate generated code instead of editing it.",
+    "Use generated entity descriptors with client.entity(Account) and generated operations through client.operations. Follow the installation, host, and API guides for supported entry points.",
+    "Treat getServerErrorDetails as explicit untrusted, potentially sensitive server evidence; apply an application disclosure policy and reconcile unknown write outcomes."
+  ]
+}

@@ -1,3 +1,5 @@
+import { sensitiveParts } from '../internal/batch-sensitive.js';
+import { copyServerError } from '../internal/server-evidence.js';
 /**
  * Runs one plan: serialize once, send the single outer request, parse and interpret the response, and return the report or raise a
  * `batch` error that carries the best partial evidence. Nothing is replayed (an atomic or mixed batch is never retried, and a lost
@@ -32,7 +34,7 @@ function dispatchFailure(plan: PlanData, error: unknown): unknown {
   const rejected = outcome === 'not-submitted' || (outcome === 'failed' && status !== undefined && status < 500 && status !== 408);
   // A gateway or server fault on the envelope cannot prove the server did not run part of it, and a 2xx envelope head whose body was lost proves nothing about any inner operation:
   // the outer status is never proof, so the error says `unknown` exactly like the report it carries.
-  const adjusted = outcome === 'succeeded' || (outcome === 'failed' && !rejected) ? new DataverseError(error.message, { ...error.details, outcome: 'unknown' }) : error;
+  const adjusted = outcome === 'succeeded' || (outcome === 'failed' && !rejected) ? copyServerError(new DataverseError(error.message, { ...error.details, outcome: 'unknown' }), error) : error;
   return attachReport(adjusted, makeReport(uniformReport(plan, rejected ? 'not-executed' : 'unknown')));
 }
 
@@ -59,7 +61,7 @@ export async function executePlan(context: WriteContext, plan: PlanData, rawExec
     const code = error instanceof MimeParseError ? error.code : 'BATCH_RESPONSE_INVALID';
     throw uncertain(plan, code, outer.status, makeReport(uniformReport(plan, 'unknown')));
   }
-  const result = interpret(plan, parsed, maxBytes, continueOnError);
+  const result = interpret(plan, parsed, maxBytes, continueOnError, sensitiveParts(outer.text, outer.sensitiveSpans, parsed, maxBytes));
   const report = makeReport(result);
   if (result.problem !== undefined) throw uncertain(plan, result.problem, outer.status, report);
   return report;

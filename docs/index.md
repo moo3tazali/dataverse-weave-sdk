@@ -2,7 +2,18 @@
 
 Dataverse Weave is a typed, tree-shakeable client for the Microsoft Dataverse Web API, with exact numbers and dates, honest handling of unknown write outcomes, batch, FetchXML, Search, SQL, saved views, operations, email, files, and a typed layer for model-driven form scripts (XRM). This is the single canonical documentation set; every code sample in it is compiled against the packed package.
 
-The offline Beta candidate packages (`0.1.0-beta.1`, intended future npm dist-tag `next`) are staged for offline verification and are not yet published to npm. Automated live Dataverse Web API and custom-operations suites and `34/34` automated read-only model-driven XRM browser cases have passed against a non-production environment alongside local Windows canonical 500-entity compiler and offline certification; `5` manual XRM cases (`XRM-003`, `XRM-004`, `XRM-023`, `XRM-024`, `XRM-034`) and live Mobile Offline host end-to-end validation remain `NOT_RUN` (deferred for the current prerelease scope), `331/453` XRM catalog members carry the contract-test-only flag outside the `34` live browser cases, and remote public-repository release gates have not yet been executed. The [versioning policy](project/versioning-and-deprecation.md) and the [release process](project/release-process.md) describe how releases progress. Where a guide covers a feature that is only partly shipped or deferred, the guide and [XRM Client API coverage](xrm/coverage.md) say so.
+The public Beta packages (`0.1.0-beta.1`) are available under the npm dist-tag `next`. Automated live Dataverse Web API and custom-operations suites and `34/34` automated read-only model-driven XRM browser cases have passed against a non-production environment alongside local Windows canonical 500-entity compiler and offline certification; `5` manual XRM cases (`XRM-003`, `XRM-004`, `XRM-023`, `XRM-024`, `XRM-034`) and live Mobile Offline host end-to-end validation remain `NOT_RUN` (deferred for the current prerelease scope), `331/453` XRM catalog members carry the contract-test-only flag outside the `34` live browser cases. The [versioning policy](project/versioning-and-deprecation.md) and the [release process](project/release-process.md) describe how releases progress. Where a guide covers a feature that is only partly shipped or deferred, the guide and [XRM Client API coverage](xrm/coverage.md) say so.
+
+## Which environment am I using?
+
+| Your runtime host | Import generated `createClient` from | Authentication & connection setup | Guide |
+| --- | --- | --- | --- |
+| **Node.js backend, worker, or CLI** | `./dataverse.generated/server.js` | Set `DATAVERSE_CONNECTION` and call `createClient()` | [Node.js](hosts/node.md) |
+| **NestJS backend** | `./dataverse.generated/server.js` | Set `DATAVERSE_CONNECTION` and register `useFactory: () => createClient()` | [NestJS](hosts/nestjs.md) |
+| **Dataverse Web Resource** (same origin) | `./dataverse.generated/client.js` | `createClient({ url: window.location.origin, auth: { kind: 'session' } })` | [Browser and Vite](hosts/browser-vite.md) |
+| **Local Vite development** (for Web Resource) | `./dataverse.generated/client.js` | Node-side `configureServer` middleware (`fromConnectionString`) + dev-only transport under `import.meta.env.DEV` | [Browser and Vite](hosts/browser-vite.md#local-vite-development-for-a-web-resource) |
+| **Standalone browser SPA** (custom origin) | `./dataverse.generated/client.js` | `{ kind: 'bearer', getToken, invalidate }` via MSAL / OIDC / BFF | [Browser and Vite](hosts/browser-vite.md#standalone-web-application-bearer-provider) |
+| **Power Apps model-driven form** | `./dataverse.generated/xrm.js` | `createXrmContext(formContext)` via `dataverse-weave/xrm` | [XRM host guide](xrm/host-guide.md) |
 
 ## Start here
 

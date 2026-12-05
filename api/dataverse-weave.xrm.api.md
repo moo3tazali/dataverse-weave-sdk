@@ -1501,7 +1501,7 @@ export type XrmContextOptions<Schema, Caps extends readonly Capability[] = []> =
 
 // Warnings were encountered during analysis:
 //
-// dist/schema/types.d.ts:285:5 - (ae-forgotten-export) The symbol "EntityHeader" needs to be exported by the entry point xrm.d.ts
+// dist/schema/types.d.ts:310:5 - (ae-forgotten-export) The symbol "EntityHeader" needs to be exported by the entry point xrm.d.ts
 // dist/xrm/descriptor-types.d.ts:157:5 - (ae-undocumented) Missing documentation for "__call".
 // dist/xrm/descriptor-types.d.ts:162:9 - (ae-forgotten-export) The symbol "Names" needs to be exported by the entry point xrm.d.ts
 

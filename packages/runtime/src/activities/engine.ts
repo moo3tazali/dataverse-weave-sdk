@@ -1,3 +1,4 @@
+import { copyServerError } from '../internal/server-evidence.js';
 /**
  * The Email / ActivityParty engine (planning/36 section 9.1): `client.activities.email`. It validates typed input, builds the documented Web API
  * requests, runs them through the one existing write pipeline (so authentication, caller context, limits, outcome classification and safe errors are
@@ -71,7 +72,7 @@ async function step<Value>(operation: string, work: () => Promise<Value>, draft?
   try { return await work(); }
   catch (error) {
     if (!isDataverseError(error)) throw error;
-    const labelled = error.details.operation === undefined ? new DataverseError(error.message, { ...error.details, operation }) : error;
+    const labelled = error.details.operation === undefined ? copyServerError(new DataverseError(error.message, { ...error.details, operation }), error) : error;
     rememberFailure(labelled, operation, draft);
     throw labelled;
   }

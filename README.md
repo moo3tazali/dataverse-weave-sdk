@@ -2,7 +2,7 @@
 
 A typed, tree-shakeable TypeScript client for the Microsoft Dataverse Web API. Exact numbers (`decimal`, `money`, `int64`) and three kinds of dates stay exact, writes whose outcome is unknown are reported as unknown instead of retried blindly, and a typed layer covers model-driven form scripts (XRM). The same package serves Node.js backends (including NestJS), browser applications and model-driven app web resources.
 
-> **Status (2026-11-16, prerelease preparation):** `dataverse-weave` and `dataverse-weave-codegen` are staged as an offline Beta release candidate (`0.1.0-beta.1`, intended future npm dist-tag `next`) and are not yet published to npm. Against a non-production Dataverse environment, automated live Dataverse Web API and custom-operations suites (queries, Dataverse Search, CRUD, alternate keys, optimistic concurrency ETags, `$batch` changesets, relationships, files and images, custom actions, draft and live email delivery, caller impersonation enforcement, and packed-consumer `dvwe` CLI workflows) and `34/34` automated read-only model-driven XRM browser cases have passed, alongside local Windows canonical 500-entity compiler and offline certification (packed-consumer suites across Node.js ESM/CommonJS, browser bundlers, NestJS, and XRM, 4-version TypeScript matrix, bundle budgets, and static/supply-chain admission checks). Five manual model-driven XRM cases (`XRM-003`, `XRM-004`, `XRM-023`, `XRM-024`, `XRM-034`) and live Mobile Offline host end-to-end validation remain `NOT_RUN` (deferred for the current prerelease scope), `331/453` XRM catalog members carry the contract-test-only flag (`H` / `r`) outside the `34` live browser cases, and remote public-repository CI and release gates have not yet been executed.
+> **Public Beta:** `dataverse-weave` and `dataverse-weave-codegen` are available at `0.1.0-beta.1` under the npm dist-tag `next`. Against a non-production Dataverse environment, automated live Dataverse Web API and custom-operations suites (queries, Dataverse Search, CRUD, alternate keys, optimistic concurrency ETags, `$batch` changesets, relationships, files and images, custom actions, draft and live email delivery, caller impersonation enforcement, and packed-consumer `dvwe` CLI workflows) and `34/34` automated read-only model-driven XRM browser cases have passed, alongside local Windows canonical 500-entity compiler and offline certification (packed-consumer suites across Node.js ESM/CommonJS, browser bundlers, NestJS, and XRM, 4-version TypeScript matrix, bundle budgets, and static/supply-chain admission checks). Five manual model-driven XRM cases (`XRM-003`, `XRM-004`, `XRM-023`, `XRM-024`, `XRM-034`) and live Mobile Offline host end-to-end validation remain `NOT_RUN` (deferred for the current prerelease scope), `331/453` XRM catalog members carry the contract-test-only flag (`H` / `r`) outside the `34` live browser cases.
 
 ## What is here
 
@@ -14,6 +14,23 @@ A typed, tree-shakeable TypeScript client for the Microsoft Dataverse Web API. E
 | `docs/examples/` | every code sample in the documentation, compiled against the packed package |
 | `api/` | reviewed public API reports for every entry point |
 | `packages/codegen/test/`, `probes/`, `scripts/` | standalone codegen and security/transport unit suites, plus the standalone build, typecheck, and API Extractor scripts (`scripts/build.mjs`, `scripts/build-codegen.mjs`, `scripts/api-extractor.mjs`) |
+
+## Install the Beta
+
+```sh
+npm install dataverse-weave@next
+npm install --save-dev dataverse-weave-codegen@next
+npx dvwe init
+npx dvwe generate
+```
+
+Set `DATAVERSE_CONNECTION` before generation and in your Node.js or NestJS process. Follow the [Quickstart](docs/getting-started/quickstart.md) to select tables and configure the connection.
+
+```ts
+import { createClient } from './dataverse.generated/server.js';
+
+const client = createClient();
+```
 
 ## A first query
 
@@ -58,4 +75,6 @@ Support is completely voluntary. Contributions, issues, and feedback are welcome
 
 ## License
 
-Apache License 2.0, see [LICENSE](LICENSE).
+Copyright 2026 Moataz Ali. Licensed under Apache License 2.0, see [LICENSE](LICENSE).
+
+Dataverse Weave is an independent open-source project and is not affiliated with or endorsed by Microsoft.
