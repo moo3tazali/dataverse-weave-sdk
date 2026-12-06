@@ -26,11 +26,7 @@ npx dvwe generate
 
 Set `DATAVERSE_CONNECTION` before generation and in your Node.js or NestJS process. Follow the [Quickstart](docs/getting-started/quickstart.md) to select tables and configure the connection.
 
-```ts
-import { createClient } from './dataverse.generated/server.js';
-
-const client = createClient();
-```
+Import `createClient` from `./dataverse.generated/server.js` and call `createClient()` to create the client.
 
 ## A first query
 
