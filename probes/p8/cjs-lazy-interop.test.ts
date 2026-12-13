@@ -105,3 +105,20 @@ it('retrieves explicit server evidence across the ESM and CommonJS builds', asyn
     expect(JSON.stringify(error)).not.toContain('Business refusal');
   }
 });
+
+it('retrieves explicit transport error causes across the ESM and CommonJS builds', async () => {
+  const { createRequire } = await import('node:module');
+  const cjs = createRequire(import.meta.url)('../../packages/runtime/dist/cjs/index.js');
+  const esm = await import('../../packages/runtime/dist/index.js');
+  for (const [maker, reader] of [[cjs, esm], [esm, cjs]]) {
+    const original = new TypeError('Cross-format transport failure');
+    const client = maker.createDataverseClient({ schema: {}, url: 'https://example.test', auth: { kind: 'session' }, transport: {
+      capabilities: { rawText: true, abort: true, headers: true, redirects: 'reject' },
+      async send() { throw original; },
+    } });
+    const error = await client.raw.request({ method: 'GET', path: 'accounts' }).then(() => undefined, (caught: unknown) => caught);
+    expect(reader.isDataverseError(error, 'transport')).toBe(true);
+    expect(Object.is(reader.getTransportErrorCause(error), original)).toBe(true);
+    expect(JSON.stringify(error)).not.toContain('Cross-format transport failure');
+  }
+});

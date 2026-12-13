@@ -1,4 +1,4 @@
-export { getServerErrorDetails, type ServerErrorDetails } from './server-error.js';
+export { getServerErrorDetails, getTransportErrorCause, type ServerErrorDetails } from './server-error.js';
 export type { HttpRequest, HttpResponse, HttpTransport } from './transport.js';
 import type { AnyEntityDescriptorShape, ChoiceDomain, LookupFieldKeys } from './schema/types.js';
 export type { BooleanManagedProperty, BooleanManagedPropertyWrite, ChoiceDomain, CreateInput, EmailFacet, EntityRow, FacetTargets, Lookup, ReadFields, ResolvedLookup, RowMeta, Schema, SchemaFacets, UnscopedGuid, UpdateInput } from './schema/types.js';

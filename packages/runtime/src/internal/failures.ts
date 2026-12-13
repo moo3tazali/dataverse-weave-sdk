@@ -14,6 +14,7 @@ import {
 import type { HttpResponse } from '../transport.js';
 import type { ServerErrorDetails } from '../server-error.js';
 import { attachServerError, hasServerCode, markSensitiveCode } from './server-evidence.js';
+import { attachTransportErrorCause, copyTransportErrorCause } from './transport-cause.js';
 import { validateFinalUrl } from '../protocol/url.js';
 import { abortedError, type RequestLifetime, type SendRequest } from './request.js';
 
@@ -27,19 +28,20 @@ export function normalizeSendFailure(error: unknown, context: SendRequest, lifet
   if (isDataverseFailure(error)) return error;
   if (context.state.isTransportFailure(error)) return normalizeTransportFailure(error, context.state.origin, false, token);
   // A failure before dispatch started (for example a throwing token provider) sent nothing, so claiming an unknown outcome would only mislead reconciliation.
-  return new DataverseError('Request transport failed.', { kind: 'transport', code: 'TRANSPORT_FAILURE', outcome: lifetime.dispatchStarted ? 'unknown' : 'not-submitted' });
+  const result = new DataverseError('Request transport failed.', { kind: 'transport', code: 'TRANSPORT_FAILURE', outcome: lifetime.dispatchStarted ? 'unknown' : 'not-submitted' });
+  return lifetime.dispatchStarted ? attachTransportErrorCause(result, error) : result;
 }
 
 /** `batch`: the head belongs to the outer envelope, whose status is never proof of an embedded operation, so a 2xx head with a lost body is `unknown`, not `succeeded`. */
 export function normalizeTransportFailure(failure: TransportFailure, origin: string, batch = false, token?: string): DataverseError {
   const head = failure.responseHead;
-  if (!head) return new DataverseError('Request transport failed.', { kind: 'transport', code: 'TRANSPORT_FAILURE', outcome: failure.phase === 'before-send' ? 'not-submitted' : failure.outcome });
+  if (!head) return copyTransportErrorCause(new DataverseError('Request transport failed.', { kind: 'transport', code: 'TRANSPORT_FAILURE', outcome: failure.phase === 'before-send' ? 'not-submitted' : failure.outcome }), failure);
   try { validateFinalUrl(origin, head.finalUrl); }
-  catch { return new DataverseError('Transport response left the configured organization.', { kind: 'transport', code: 'TRANSPORT_REDIRECT_REJECTED', outcome: 'unknown' }); }
+  catch { return copyTransportErrorCause(new DataverseError('Transport response left the configured organization.', { kind: 'transport', code: 'TRANSPORT_REDIRECT_REJECTED', outcome: 'unknown' }), failure); }
   const response: HttpResponse = { status: head.status, headers: head.headers, bodyText: '', finalUrl: head.finalUrl };
-  if (head.status < 200 || head.status >= 300) return httpError(response, undefined, undefined, true, token);
+  if (head.status < 200 || head.status >= 300) return copyTransportErrorCause(httpError(response, undefined, undefined, true, token), failure);
   const code = 'code' in failure && failure.code === 'RESPONSE_LIMIT_EXCEEDED' ? 'RESPONSE_LIMIT_EXCEEDED' : 'TRANSPORT_FAILURE';
-  return new DataverseError('The response body could not be read after a successful response.', { kind: 'transport', code, outcome: batch ? 'unknown' : 'succeeded', status: head.status });
+  return copyTransportErrorCause(new DataverseError('The response body could not be read after a successful response.', { kind: 'transport', code, outcome: batch ? 'unknown' : 'succeeded', status: head.status }), failure);
 }
 
 export function httpError(response: HttpResponse, body: unknown, feature?: ErrorFeature, evidenceComplete = true, token?: string, sensitive?: { readonly code: boolean; readonly message: boolean; readonly subErrorCode: boolean }): DataverseError {

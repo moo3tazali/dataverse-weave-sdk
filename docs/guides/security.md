@@ -107,7 +107,7 @@ Token failures from the built-in provider, and from any provider that rejects wi
 
 A 401 from Dataverse is different. It is an `http` error, the rejected token is invalidated in your provider, and the next separate call can obtain a new one. The request that received it is not replayed. A 403 means the identity is valid but not permitted: the fix is a role or an application user in the environment, not new code. See [troubleshooting](troubleshooting.md).
 
-Logging is where leaks usually happen. A `DataverseError` carries a closed set of safe details, and the `diagnostics` callback receives a closed union of counts, durations, statuses and stable codes. Neither has a field that could hold a token, a URL, a body or a record value, so logging them whole is safe. Log those, not the raw cause of an error you wrapped.
+Logging is where leaks usually happen. A `DataverseError` carries a closed set of safe details, and the `diagnostics` callback receives a closed union of counts, durations, statuses and stable codes. Neither has a field that could hold a token, a URL, a body or a record value, so logging them whole is safe. Log those, not the raw cause of an error you wrapped. Original transport exceptions are excluded from safe error fields, `Error.cause`, `JSON.stringify`, `util.inspect`, and diagnostics; if you explicitly call `getTransportErrorCause(error)` for local debugging or diagnostic triage, treat the returned value as untrusted and potentially sensitive and apply your application's disclosure policy before logging it.
 
 <!-- snippet: examples/platform/security.ts#safe-diagnostics -->
 ```ts

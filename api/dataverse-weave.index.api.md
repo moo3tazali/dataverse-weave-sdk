@@ -705,6 +705,9 @@ export interface FilterBuilder<Schema, Descriptor> {
 export function getServerErrorDetails(error: unknown): ServerErrorDetails | undefined;
 
 // @public
+export function getTransportErrorCause(error: unknown): unknown;
+
+// @public
 export type Guid<Entity extends string> = string & {
     readonly __guidEntity: Entity;
     readonly __guidInvariant: (entity: Entity) => Entity;

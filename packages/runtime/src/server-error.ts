@@ -38,3 +38,20 @@ export function getServerErrorDetails(error: unknown): ServerErrorDetails | unde
     return evidence as ServerErrorDetails;
   } catch { return undefined; }
 }
+
+/**
+ * Explicitly retrieves the original transport exception caught by the SDK, when one was recorded.
+ * Treat the returned value as untrusted and potentially sensitive; do not log or display it without an application disclosure policy.
+ * Returns `undefined` when no transport cause is available, or when the original thrown value itself was `undefined`.
+ *
+ * @param error - A caught SDK error.
+ * @returns The original thrown transport value, or `undefined` if none is available.
+ */
+export function getTransportErrorCause(error: unknown): unknown {
+  try {
+    if ((typeof error !== 'object' && typeof error !== 'function') || error === null) return undefined;
+    if (Object.getOwnPropertyDescriptor(error, Symbol.for('dataverse-weave.error'))?.value !== true) return undefined;
+    const store = Object.getOwnPropertyDescriptor(globalThis, Symbol.for('dataverse-weave.transport-error-cause'))?.value;
+    return store instanceof WeakMap ? store.get(error) : undefined;
+  } catch { return undefined; }
+}

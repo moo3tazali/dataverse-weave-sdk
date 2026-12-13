@@ -1,4 +1,5 @@
 import type { ServerErrorDetails } from '../server-error.js';
+import { copyTransportErrorCause } from './transport-cause.js';
 
 export function attachServerError<T extends object>(target: T, evidence: ServerErrorDetails | undefined): T {
   if (evidence !== undefined) Object.defineProperty(target, Symbol.for('dataverse-weave.server-error-details'), { value: evidence, enumerable: false });
@@ -8,6 +9,7 @@ export function attachServerError<T extends object>(target: T, evidence: ServerE
 export function copyServerError<T extends object>(target: T, source: unknown): T {
   try {
     if (typeof source !== 'object' || source === null) return target;
+    copyTransportErrorCause(target, source);
     const marker = Object.getOwnPropertyDescriptor(source, Symbol.for('dataverse-weave.server-code-class'))?.value;
     if (marker === 1 || marker === 2 || marker === 3) Object.defineProperty(target, Symbol.for('dataverse-weave.server-code-class'), { value: marker });
     const evidence = Object.getOwnPropertyDescriptor(source, Symbol.for('dataverse-weave.server-error-details'));

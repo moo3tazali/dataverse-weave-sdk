@@ -79,6 +79,31 @@ export function renderApprovedMessage(target: HTMLElement, approvedMessage: stri
 }
 ```
 
+## Original transport error cause
+
+When the built-in Fetch adapter, binary stream reader, or a custom transport throws or rejects, the SDK normalizes the failure into a safe `DataverseError` (`TRANSPORT_FAILURE`, `RESPONSE_LIMIT_EXCEEDED`, or an HTTP error when a non-2xx head arrived before the body failed). To keep ordinary logs safe, the original thrown value is never copied into `error.message`, `error.details`, `Error.cause`, `JSON.stringify(error)`, `util.inspect(error)`, or SDK diagnostics.
+
+`getTransportErrorCause(error)` explicitly retrieves the original thrown value when one was recorded. It is stored in a WeakMap outside the error object's own properties, preserves object identity and stack traces when applicable, supports non-`Error` thrown values, and remains independent of `getServerErrorDetails(error)` and `getBatchReport(error)`. It returns `undefined` when no transport cause exists (for example, ordinary HTTP rejections, validation errors, timeouts, or cancellations) or when the original thrown value itself was `undefined`.
+
+<!-- snippet: examples/platform/errors.ts#transport-cause -->
+```ts
+export async function inspectTransportFailure(client: Client, id: Guid<'account'>): Promise<unknown> {
+  try {
+    await client.entity(Account).get(id, (q) => q.select('name'));
+    return undefined;
+  } catch (error) {
+    if (isDataverseError(error)) {
+      // Explicit opt-in diagnostic access; treat the returned value as untrusted and potentially sensitive.
+      const cause = getTransportErrorCause(error);
+      return cause;
+    }
+    throw error;
+  }
+}
+```
+
+Treat the returned value as untrusted and potentially sensitive: a host or runtime exception can contain tokens, URLs, cookies, or record data. Your application owns the decision of whether and how to log or disclose it. An original transport exception does not establish mutation outcome certainty: a failed write with `details.outcome === 'unknown'` may still have been processed by Dataverse and must be reconciled before retrying.
+
 ## The four outcomes
 
 The outcome is the part of the model that prevents duplicate writes. It is assigned from what the SDK actually observed, never guessed.
@@ -123,7 +148,7 @@ The function below is a complete, exhaustive classification. It checks the outco
 
 <!-- snippet: examples/platform/errors.ts#imports -->
 ```ts
-import { getServerErrorDetails, isDataverseError, requireEtag, type ErrorKind, type Guid } from 'dataverse-weave';
+import { getServerErrorDetails, getTransportErrorCause, isDataverseError, requireEtag, type ErrorKind, type Guid } from 'dataverse-weave';
 import { createBatch, getBatchReport } from 'dataverse-weave/batch';
 import { Account, createClient } from '../../dataverse.generated/index.js';
 type Client = ReturnType<typeof createClient>;

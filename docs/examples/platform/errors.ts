@@ -1,5 +1,5 @@
 // #region imports
-import { getServerErrorDetails, isDataverseError, requireEtag, type ErrorKind, type Guid } from 'dataverse-weave';
+import { getServerErrorDetails, getTransportErrorCause, isDataverseError, requireEtag, type ErrorKind, type Guid } from 'dataverse-weave';
 import { createBatch, getBatchReport } from 'dataverse-weave/batch';
 import { Account, createClient } from '../../dataverse.generated/index.js';
 type Client = ReturnType<typeof createClient>;
@@ -147,3 +147,19 @@ export async function updateWithEvidence(client: Client, id: Guid<'account'>, na
   }
 }
 // #endregion server-update
+
+// #region transport-cause
+export async function inspectTransportFailure(client: Client, id: Guid<'account'>): Promise<unknown> {
+  try {
+    await client.entity(Account).get(id, (q) => q.select('name'));
+    return undefined;
+  } catch (error) {
+    if (isDataverseError(error)) {
+      // Explicit opt-in diagnostic access; treat the returned value as untrusted and potentially sensitive.
+      const cause = getTransportErrorCause(error);
+      return cause;
+    }
+    throw error;
+  }
+}
+// #endregion transport-cause

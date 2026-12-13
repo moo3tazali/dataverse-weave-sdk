@@ -1,4 +1,5 @@
 import { readBoundedText } from './internal/bounded-response.js';
+import { engineExports } from './internal/lazy.js';
 import type { BinaryTransport } from './files/types.js';
 
 /** One HTTP request the SDK hands to a transport. The URL, headers and size limit are already validated. The headers include the `Authorization` token, so do not log a request whole. */
@@ -45,8 +46,6 @@ export interface HttpTransport {
   /** Optional byte-preserving capability for File/Image transfers. A text-only transport still serves every ordinary API. */
   readonly binary?: BinaryTransport;
 }
-interface SafeFetchHead { readonly status: number; readonly headers: Readonly<Record<string, string>>; readonly finalUrl: string }
-interface FetchTransportFailure extends Error { readonly kind: 'transport-failure'; readonly outcome: 'unknown'; readonly phase: 'after-send' | 'body'; readonly responseHead?: SafeFetchHead; readonly code: string }
 /** Fetch credentials mode of the built-in transport: `omit` sends no cookies (bearer auth), `same-origin` sends the browser session to the Dataverse origin (session auth). */
 export type FetchCredentials = 'omit' | 'same-origin';
 
@@ -74,31 +73,21 @@ async function sendFetchRequest(request: HttpRequest, credentials: FetchCredenti
   try {
     response = await (fetchImpl ?? globalThis.fetch)(request.url, {
       method: request.method,
-      headers: request.headers,
+      headers: { ...request.headers },
       ...(request.body === undefined ? {} : { body: request.body as NonNullable<RequestInit['body']> }),
       ...(request.signal ? { signal: request.signal } : {}),
       redirect: 'error',
       credentials,
       cache: 'no-store',
     });
-  } catch {
-    throw transportFailure('unknown');
+  } catch (cause) {
+    throw engineExports(await import('./internal/transport-cause.js')).fetchTransportFailure(cause);
   }
   const headers = Object.create(null) as Record<string, string>;
   response.headers.forEach((value, name) => { headers[name.toLowerCase()] = value; });
   const head = { status: response.status, headers: Object.freeze(headers), finalUrl: response.url || request.url };
   try { return Object.freeze({ ...head, bodyText: await readBoundedText(response, request.maxResponseBytes) }); }
   catch (cause) {
-    throw transportFailure('unknown', safeResponseHead(head), cause instanceof RangeError ? 'RESPONSE_LIMIT_EXCEEDED' : 'TRANSPORT_FAILURE', 'body');
+    throw engineExports(await import('./internal/transport-cause.js')).fetchTransportFailure(cause, head);
   }
-}
-
-function safeResponseHead(head: SafeFetchHead): SafeFetchHead {
-  const allowed = new Set(['content-type', 'retry-after', 'req_id', 'x-ms-service-request-id']);
-  const headers = Object.fromEntries(Object.entries(head.headers).filter(([name]) => allowed.has(name)).map(([name, value]) => [name, value.slice(0, 256)]));
-  return Object.freeze({ status: head.status, finalUrl: head.finalUrl, headers: Object.freeze(headers) });
-}
-
-function transportFailure(outcome: 'unknown', responseHead?: SafeFetchHead, code = 'TRANSPORT_FAILURE', phase: 'after-send' | 'body' = 'after-send'): FetchTransportFailure {
-  return Object.assign(new Error('Transport request failed.'), { kind: 'transport-failure' as const, outcome, phase, ...(responseHead ? { responseHead: Object.freeze(responseHead) } : {}), code });
 }

@@ -6,7 +6,7 @@ The entries are grouped by where the problem appears. Each gives the cause and t
 
 ## Start with the evidence
 
-The first step is always to capture what the SDK already knows. The `diagnostics` callback receives safe events (counts, durations, statuses and stable codes), and a caught error carries a safe set of details. Both can be shared with a colleague or with Microsoft support, because neither can contain a token, a URL, a request body or a record value. Keep `requestIds`, since they are what support asks for.
+The first step is always to capture what the SDK already knows. The `diagnostics` callback receives safe events (counts, durations, statuses and stable codes), and a caught error carries a safe set of details. Both can be shared with a colleague or with Microsoft support, because neither can contain a token, a URL, a request body or a record value. Keep `requestIds`, since they are what support asks for. For `TRANSPORT_FAILURE` or `RESPONSE_LIMIT_EXCEEDED` investigations where you need the underlying Fetch or stream exception locally, call `getTransportErrorCause(error)` explicitly and treat the returned value as untrusted and potentially sensitive.
 
 <!-- snippet: examples/platform/troubleshooting.ts#imports -->
 ```ts
