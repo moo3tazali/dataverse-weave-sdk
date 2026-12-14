@@ -15,6 +15,17 @@ export async function createAccountWithContact(client: DataverseClient<Schema>) 
 }
 // #endregion atomic-staged
 
+// #region atomic-staged-update
+export async function createAndUpdateInChangeset(client: DataverseClient<Schema>) {
+  const report = await createBatch(client).atomic((tx) => {
+    const account = tx.create(Account, { newExternalref: 'SYN-013', name: 'Example Initial' });
+    // Target the newly created record in the same changeset via Content-ID (PATCH $1 with If-Match: *).
+    tx.update(Account, tx.ref(account), { name: 'Example Finalized' });
+  });
+  return report;
+}
+// #endregion atomic-staged-update
+
 // #region read-report
 export function createdIds(report: BatchReport) {
   const ids: Guid<string>[] = [];
@@ -48,7 +59,8 @@ export async function readThenWrite(client: DataverseClient<Schema>, accountId: 
     p.update(Account, accountId, { description: 'Touched by a plan' }); // an independent request
     p.changeset((tx) => {
       // an explicit all-or-nothing section inside the plan
-      tx.create(Account, { newExternalref: 'SYN-011', name: 'Example A' });
+      const first = tx.create(Account, { newExternalref: 'SYN-011', name: 'Example A' });
+      tx.update(Account, tx.ref(first), { name: 'Example A Updated' });
       tx.create(Account, { newExternalref: 'SYN-012', name: 'Example B' });
     });
   });

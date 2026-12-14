@@ -18,8 +18,9 @@ import { resolveAddress } from '../write/alternate-key.js';
 import { requireTable, requireVersionCondition } from '../write/admission.js';
 import { parseOptions } from '../write/conditions.js';
 import { serializePayload } from '../write/payload.js';
-import { createReceipt, deleteReceipt, expectStatus, updateReceipt } from '../write/receipts.js';
-import { contentId, issueHandle, issueReference, referenceResolver, type GroupState } from './content-id.js';
+import { createReceipt, deleteReceipt, entityIdHeader, expectStatus, updateReceipt } from '../write/receipts.js';
+import { contentId, issueHandle, issueReference, referenceResolver, resolveTargetReference, type GroupState } from './content-id.js';
+import { mappingError } from '../read/errors.js';
 import { MAX_OPERATIONS, type WireOperation } from './mime-writer.js';
 import type { OperationKind } from './types.js';
 import { LONG_URL_CHARS } from '../internal/long-query.js';
@@ -32,9 +33,11 @@ export interface PlannedOperation {
   readonly kind: OperationKind;
   /** The entity the request operates on (the parent entity for a relationship operation). */
   readonly entity: string;
+  /** For a changeset update targeting an earlier create, the staging ordinal of that create; identity is resolved per execution. */
+  readonly targetOrdinal?: number;
   readonly wire: Omit<WireOperation, 'contentId'>;
   /** Maps a 2xx response to its receipt (or read result). Throws a DataverseError when the success response cannot be mapped truthfully. */
-  readonly map: (response: ReadResponse) => unknown;
+  readonly map: (response: ReadResponse, resolvedAddress?: string) => unknown;
 }
 export interface PlannedGroup { readonly id: string; readonly operations: readonly PlannedOperation[] }
 export type PlannedItem =
@@ -102,7 +105,7 @@ function innerUrl(context: WriteContext, path: string, query?: string): string {
   return url.href;
 }
 
-type Spec = Pick<PlannedOperation, 'kind' | 'entity' | 'wire' | 'map'>;
+type Spec = Pick<PlannedOperation, 'kind' | 'entity' | 'targetOrdinal' | 'wire' | 'map'>;
 type Stager = (descriptor: DescriptorView, ordinal: number) => Spec;
 
 interface Stagers {
@@ -178,18 +181,41 @@ function stagers(staging: Staging, group: GroupState | undefined, groupOperation
     },
     update(descriptorValue, id, patch, options) {
       const descriptor = descriptorOf(context, descriptorValue);
-      const recordId = guidOf(descriptor, id);
-      const parsed = parseBatchOptions('update', options);
-      admit(descriptor, group !== undefined, parsed.ifMatch);
-      place((ordinal) => ({
-        kind: 'update', entity: descriptor.header.logicalName,
-        wire: {
-          method: 'PATCH', url: innerUrl(context, `${descriptor.header.entitySetName}(${recordId})`),
-          headers: headersFor(context, { 'Content-Type': 'application/json;type=entry', 'If-Match': parsed.ifMatch, ...parsed.headers }),
-          bodyText: serializePayload(descriptor, patch, { operation: 'update', ...(resolverFor(ordinal) ? { staged: resolverFor(ordinal) as never } : {}) }),
-        },
-        map: (response) => { expectStatus(response, 'update'); return updateReceipt(recordId as never, response); },
-      }));
+      place((ordinal) => {
+        const stagedTarget = resolveTargetReference(group, ordinal, descriptor.header.logicalName, id);
+        if (stagedTarget !== undefined) {
+          refuseOptions(options);
+          admit(descriptor, true, '*');
+          const bodyText = serializePayload(descriptor, patch, { operation: 'update', ...(resolverFor(ordinal) ? { staged: resolverFor(ordinal) as never } : {}) });
+          return {
+            kind: 'update', entity: descriptor.header.logicalName, targetOrdinal: stagedTarget.ordinal,
+            wire: {
+              method: 'PATCH', url: stagedTarget.ref, targetContentId: stagedTarget.id,
+              headers: headersFor(context, { 'Content-Type': 'application/json;type=entry', 'If-Match': '*' }),
+              bodyText,
+            },
+            map: (response, resolvedAddress) => {
+              expectStatus(response, 'update');
+              const echoedId = entityIdHeader(context.origin, descriptor, response);
+              if (resolvedAddress === undefined) throw mappingError('MISSING_ENTITY_ID', 'The referenced create did not provide a valid record identity for this update.', response.status);
+              if (echoedId !== undefined && echoedId !== resolvedAddress) throw mappingError('MUTATION_IDENTITY_INVALID', 'The update response identity disagrees with the referenced create.', response.status);
+              return updateReceipt(resolvedAddress as never, response);
+            },
+          };
+        }
+        const recordId = guidOf(descriptor, id);
+        const parsed = parseBatchOptions('update', options);
+        admit(descriptor, group !== undefined, parsed.ifMatch);
+        return {
+          kind: 'update', entity: descriptor.header.logicalName,
+          wire: {
+            method: 'PATCH', url: innerUrl(context, `${descriptor.header.entitySetName}(${recordId})`),
+            headers: headersFor(context, { 'Content-Type': 'application/json;type=entry', 'If-Match': parsed.ifMatch, ...parsed.headers }),
+            bodyText: serializePayload(descriptor, patch, { operation: 'update', ...(resolverFor(ordinal) ? { staged: resolverFor(ordinal) as never } : {}) }),
+          },
+          map: (response) => { expectStatus(response, 'update'); return updateReceipt(recordId as never, response); },
+        };
+      });
       return operationHandle();
     },
     delete(descriptorValue, id, options) {

@@ -31,9 +31,27 @@ export async function createAccountWithContact(client: DataverseClient<Schema>) 
 }
 ```
 
-The callback only stages work. It must be synchronous and return nothing (an async callback or a returned handle is rejected with `BATCH_BUILDER_RETURN_INVALID`). `tx.create` returns a handle, not a promise and not a row, and the new GUID does not exist yet. `tx.ref(handle)` is a staged reference: it stands for a record created earlier in this same changeset and is accepted only in a lookup field of a later `create` or `update` in that changeset. It is not a `Guid` and not an `EntityRef`, so it does not fit `ref()`, `associate` or any normal client call.
+The callback only stages work. It must be synchronous and return nothing (an async callback or a returned handle is rejected with `BATCH_BUILDER_RETURN_INVALID`). `tx.create` returns a handle, not a promise and not a row, and the new GUID does not exist yet. `tx.ref(handle)` is a staged reference: it stands for a record created earlier in this same changeset and is accepted either in a lookup field of a later `create` or `update` or as the target of a later `update` inside that same changeset. It is not a `Guid` and not an `EntityRef`, so it does not fit `ref()`, `delete`, `associate` or any normal client call.
 
-TypeScript cannot express every rule about staged references, so the runtime enforces them: a reference from another changeset, a forward reference, a forged one, or any use after the callback returned is rejected before sending (`BATCH_REF_FOREIGN`, `BATCH_REF_FORWARD`, `BATCH_BUILDER_CLOSED`).
+### Updating a record created earlier in the same changeset
+
+Pass `tx.ref(handle)` as the second argument of `tx.update(...)` inside `atomic` or `plan.changeset` to update a record created earlier in the same changeset (for example, creating with a valid initial state/status and transitioning it before the transaction commits):
+
+<!-- snippet: examples/writes/batch.ts#atomic-staged-update -->
+```ts
+export async function createAndUpdateInChangeset(client: DataverseClient<Schema>) {
+  const report = await createBatch(client).atomic((tx) => {
+    const account = tx.create(Account, { newExternalref: 'SYN-013', name: 'Example Initial' });
+    // Target the newly created record in the same changeset via Content-ID (PATCH $1 with If-Match: *).
+    tx.update(Account, tx.ref(account), { name: 'Example Finalized' });
+  });
+  return report;
+}
+```
+
+The SDK serializes the follow-up update as `PATCH $N HTTP/1.1` with `If-Match: *` inside the same changeset, preserving single-changeset all-or-nothing atomicity. When the changeset commits, the update receipt's `address` is resolved per execution from the referenced create's validated response identity (never stored on a reusable plan and never fabricated if the create identity is missing or conflicting). Explicit `ifMatch` and `duplicateDetection` options are not supported on staged-reference updates and are rejected at compile time and runtime (`BATCH_OPTION_INVALID`, `DUPLICATE_DETECTION_UNSUPPORTED`).
+
+TypeScript cannot express every rule about staged references, so the runtime enforces them: a reference from another changeset, a top-level staged update, a wrong-entity target, a forward reference, a raw create handle, a forged object, or any use after the callback returned is rejected before sending (`BATCH_REF_FOREIGN`, `BATCH_REF_ENTITY_MISMATCH`, `BATCH_REF_FORWARD`, `BATCH_REF_INVALID`, `BATCH_BUILDER_CLOSED`). Raw strings such as `"$1"` are never accepted as record identifiers (`ADDRESS_INVALID`).
 
 A changeset can mix `create`, `update`, `delete`, `associate` and `disassociate` for collection relationships. Each operation takes the options its ordinary counterpart takes: `ifMatch` on update and delete (see [concurrency and ETags](concurrency-etags.md)), `duplicateDetection: 'prevent'` on create and on update by `Guid` (see [duplicate detection](duplicate-detection.md)).
 
@@ -64,7 +82,8 @@ export async function readThenWrite(client: DataverseClient<Schema>, accountId: 
     p.update(Account, accountId, { description: 'Touched by a plan' }); // an independent request
     p.changeset((tx) => {
       // an explicit all-or-nothing section inside the plan
-      tx.create(Account, { newExternalref: 'SYN-011', name: 'Example A' });
+      const first = tx.create(Account, { newExternalref: 'SYN-011', name: 'Example A' });
+      tx.update(Account, tx.ref(first), { name: 'Example A Updated' });
       tx.create(Account, { newExternalref: 'SYN-012', name: 'Example B' });
     });
   });

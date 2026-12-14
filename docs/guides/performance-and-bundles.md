@@ -75,7 +75,7 @@ The table lists the code that must load at startup. "All reachable" adds every l
 | A query definition with a generated schema (`query-definition`) | 50,548 | 14,215 | 14,215 |
 | A client with a session, nothing called (`client-baseline`) | 102,394 | 31,031 | 82,176 |
 | A client that reads (`client-read`) | 102,444 | 31,061 | 82,206 |
-| A client with batching (`client-batch`) | 160,671 | 49,673 | 91,392 |
+| A client with batching (`client-batch`) | 162,787 | 50,227 | 91,954 |
 | Calling a model-driven form (`xrm-forms`) | 182,189 | 53,246 | 104,447 |
 
 The lazy engines are separate chunks. Every figure on this page comes from the same bundle run.
@@ -92,7 +92,7 @@ The lazy engines are separate chunks. Every figure on this page comes from the s
 | Views | 5,686 | 2,517 |
 | Relationships | 3,265 | 1,496 |
 
-Every gated figure is at or below its ceiling. The `/xrm` increment over a root client is 21,058 bytes gzip (22,271 for a representative generated form), against ceilings of 21,120 and 22,272 bytes gzip. The `/xrm` figure includes Navigation, App, Utility and Device on top of the form, field and grid core. The `/batch` increment over a client that already writes is 9,137 bytes gzip against a 10,240-byte ceiling. The `/query` closure is 9,299 bytes gzip against 9,472, and the root core is 28,523 against 28,672. The Search engine is 7,639 bytes gzip against 7,680, SQL 8,720 against 8,960, and Files 7,073 against 7,168. The root core has 149 bytes of gzip headroom, the `/xrm` increment 62, XRM forms 1, and Search 41. The `/query` closure (27,850 bytes minified) and the root core (87,336) exceed their observational minified targets of 24 KiB and 80 KiB. The SQL increment (26,045 against 24 KiB) and Search increment (22,143 against 20 KiB) also exceed their observational targets.
+Every gated figure is at or below its ceiling. The `/xrm` increment over a root client is 21,058 bytes gzip (22,271 for a representative generated form), against ceilings of 21,120 and 22,272 bytes gzip. The `/xrm` figure includes Navigation, App, Utility and Device on top of the form, field and grid core. The `/batch` increment over a client that already writes is 9,699 bytes gzip against a 10,240-byte ceiling. The `/query` closure is 9,299 bytes gzip against 9,472, and the root core is 28,523 against 28,672. The Search engine is 7,639 bytes gzip against 7,680, SQL 8,720 against 8,960, and Files 7,073 against 7,168. The root core has 149 bytes of gzip headroom, the `/xrm` increment 62, XRM forms 1, and Search 41. The `/query` closure (27,850 bytes minified) and the root core (87,336) exceed their observational minified targets of 24 KiB and 80 KiB. The SQL increment (26,045 against 24 KiB) and Search increment (22,143 against 20 KiB) also exceed their observational targets.
 
 The test host for the XRM entry (`dataverse-weave/testing/xrm`) measures 205,945 bytes minified at startup in `testing-xrm`. It is meant for tests only, and the XRM scenarios in the same script fail if it becomes reachable from them.
 

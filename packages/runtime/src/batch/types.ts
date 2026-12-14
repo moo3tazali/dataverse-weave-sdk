@@ -170,12 +170,12 @@ export interface CreateHandle<Entity extends string, Scope> {
   /** Type-only brand scoping the handle to one changeset; it does not exist at runtime. */
   readonly __scope: (scope: Scope) => Scope;
 }
-/** A reference to an earlier create of the same changeset. It is not a Guid or an EntityRef and is accepted only as a lookup value inside that changeset. */
+/** A reference to an earlier create of the same changeset. It is not a Guid or an EntityRef and is accepted only as a lookup value or as the target of `update` inside that changeset. */
 export interface StagedRef<Entity extends string, Scope> {
   /** Discriminant of a staged reference. */
   readonly kind: 'staged-ref';
   /**
-   * Logical name of the entity of the earlier create; it must be a permitted target of the lookup that receives the reference.
+   * Logical name of the entity of the earlier create; it must match the update descriptor or be a permitted target of the lookup that receives the reference.
    */
   readonly entity: Entity;
   /** Type-only brand scoping the reference to one changeset; it does not exist at runtime. */
@@ -248,7 +248,7 @@ type NameKeys<Schema> = Extract<keyof EntitiesOf<Schema>, string>;
 /** The staging surface of one changeset. There is no `get` (Dataverse forbids a GET inside a changeset) and no nested changeset or batch. */
 export interface ChangesetBuilder<Schema, Scope> {
   /**
-   * Stages a create and returns a handle (not a Guid, row or promise); pass it to `ref` to point a later lookup of this same changeset at the new record.
+   * Stages a create and returns a handle (not a Guid, row or promise); pass it to `ref` to point a later lookup or `update` of this same changeset at the new record.
    * A lookup field also accepts a staged reference (sent as a Content-ID reference that Dataverse resolves inside the changeset). The new Guid exists only in the
    * receipt of a committed changeset's report. Validation happens at staging, so invalid input throws from this call (`kind: 'query'` or `batch`, `outcome: 'not-submitted'`) rather than when the batch runs.
    * @param descriptor - Generated descriptor of a schema entity (`ENTITY_UNKNOWN`, `ENTITY_DESCRIPTOR_MISMATCH` otherwise).
@@ -268,6 +268,16 @@ export interface ChangesetBuilder<Schema, Scope> {
    * @returns An opaque handle; the outcome is in the report.
    */
   update<Descriptor extends AnyEntityDescriptorShape, Patch extends WithStaged<Descriptor, UpdateOf<Descriptor>, Scope>>(descriptor: Descriptor & RegisteredDescriptor<Schema, Descriptor>, id: Guid<NameOf<Descriptor>>, patch: Patch & ExactKeys<Patch, WithStaged<Descriptor, UpdateOf<Descriptor>, Scope>>, options?: BatchUpdateOptions): OperationHandle;
+  /**
+   * Stages an update (PATCH) targeting an earlier create of this same changeset via its staged reference (`PATCH $N` with `If-Match: *`).
+   * The referenced record's actual Guid is not known during staging and appears in the committed update receipt once the changeset succeeds.
+   * Explicit `ifMatch` and `duplicateDetection` options are not supported on staged-reference updates.
+   * @param descriptor - Generated descriptor of the same entity as the referenced create (`BATCH_REF_ENTITY_MISMATCH` otherwise).
+   * @param target - Staged reference returned by `tx.ref(handle)` for an earlier create of this same changeset.
+   * @param patch - Fields to change; keys the entity does not allow are rejected. Lookup fields may also take staged references.
+   * @returns An opaque handle; the outcome and resolved address are in the report.
+   */
+  update<Descriptor extends AnyEntityDescriptorShape, Patch extends WithStaged<Descriptor, UpdateOf<Descriptor>, Scope>>(descriptor: Descriptor & RegisteredDescriptor<Schema, Descriptor>, target: StagedRef<NameOf<Descriptor>, Scope>, patch: Patch & ExactKeys<Patch, WithStaged<Descriptor, UpdateOf<Descriptor>, Scope>>): OperationHandle;
   /**
    * Stages a delete of one record by Guid. The delete is unconditional unless `ifMatch` is given.
    * @param descriptor - Generated descriptor of a schema entity.
@@ -295,10 +305,10 @@ export interface ChangesetBuilder<Schema, Scope> {
    */
   disassociate<const Parent extends NameKeys<Schema>, const Rel extends CollectionRelationshipOf<DescriptorOf<Schema, Parent>>>(parent: EntityRefOf<Parent>, relationship: Rel, target: EntityRefOf<TargetNameOfRel<Rel>>): OperationHandle;
   /**
-   * Returns a staged reference to an earlier create of this same changeset, for use as a lookup value in a later create or update of it. The reference is not a Guid
+   * Returns a staged reference to an earlier create of this same changeset, for use as a lookup value or as the target of a later `update` in it. The reference is not a Guid
    * or an `EntityRef`, and it is revoked when the callback returns.
    * @param handle - The handle returned by `create` in this changeset (`BATCH_REF_INVALID` for anything else, `BATCH_REF_FOREIGN` for another changeset).
-   * @returns A reference accepted only as a permitted lookup value inside this changeset.
+   * @returns A reference accepted only as a permitted lookup value or `update` target inside this changeset.
    */
   ref<Entity extends string>(handle: CreateHandle<Entity, Scope>): StagedRef<Entity, Scope>;
 }

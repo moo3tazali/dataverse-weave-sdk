@@ -57,12 +57,12 @@ function inner(part: ParsedPart, maxBytes: number, sensitiveParts?: SensitivePar
   return { response: { status: part.status, headers: part.headers, body, ...(requestId !== undefined && /^[0-9a-f-]{16,64}$/i.test(requestId) ? { requestId } : {}) }, bodyValid };
 }
 
-function fromPart(operation: PlannedOperation, part: ParsedPart, maxBytes: number, sensitiveParts?: SensitiveParts): Result {
+function fromPart(operation: PlannedOperation, part: ParsedPart, maxBytes: number, sensitiveParts?: SensitiveParts, resolvedAddress?: string): Result {
   const { response, bodyValid } = inner(part, maxBytes, sensitiveParts);
   if (part.status >= 200 && part.status < 300) {
     if (!bodyValid) return Object.freeze({ ...base(operation), outcome: 'succeeded', resultStatus: 'unavailable', status: part.status, errorCode: 'RESPONSE_JSON_INVALID' });
     try {
-      const mapped = operation.map(response);
+      const mapped = operation.map(response, resolvedAddress);
       return Object.freeze(operation.kind === 'get'
         ? { ...base(operation), outcome: 'succeeded', resultStatus: 'decoded', status: part.status, data: mapped }
         : { ...base(operation), outcome: 'succeeded', resultStatus: 'decoded', status: part.status, receipt: mapped as BatchReceipt }) as Result;
@@ -169,7 +169,15 @@ export function interpret(plan: PlanData, response: readonly ParsedItem[], maxBy
       }
       const byId = new Map(item.parts.map((part) => [part.contentId, part] as const));
       groupOutcome.set(planned.group.id, 'committed');
-      for (const operation of operations) results.set(operation.ordinal, fromPart(operation, byId.get(operation.id) as ParsedPart, maxBytes, sensitiveParts));
+      const createdIds = new Map<number, string>();
+      for (const operation of operations) {
+        const resolvedAddress = operation.targetOrdinal === undefined ? undefined : createdIds.get(operation.targetOrdinal);
+        const result = fromPart(operation, byId.get(operation.id) as ParsedPart, maxBytes, sensitiveParts, resolvedAddress);
+        if (operation.kind === 'create' && result.outcome === 'succeeded' && result.resultStatus === 'decoded' && 'receipt' in result && result.receipt.kind === 'created') {
+          createdIds.set(operation.ordinal, result.receipt.id);
+        }
+        results.set(operation.ordinal, result);
+      }
       return;
     }
     // One response part for a changeset: the authoritative failure of the whole group.

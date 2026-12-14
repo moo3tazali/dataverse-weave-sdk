@@ -26,6 +26,8 @@ export interface WireOperation {
   readonly contentId: string;
   readonly method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
   readonly url: string;
+  /** Narrow internal Content-ID target (`'1'`, ...) for a changeset PATCH targeting an earlier create (`url` must be `'$' + targetContentId`). */
+  readonly targetContentId?: string;
   readonly headers: Readonly<Record<string, string>>;
   readonly bodyText?: string;
 }
@@ -54,11 +56,17 @@ export function utf8Length(text: string): number {
   return bytes;
 }
 
-function validateOperation(operation: WireOperation, inChangeset: boolean): string[] {
+function validateOperation(operation: WireOperation, inChangeset: boolean, earlierCreates?: ReadonlySet<string>): string[] {
   if (!METHODS.has(operation.method)) throw batchError('BATCH_METHOD_INVALID', 'An embedded request uses an unsupported method.');
   if (inChangeset && operation.method === 'GET') throw batchError('BATCH_GET_IN_CHANGESET', 'A GET cannot be part of a changeset.');
   if (typeof operation.contentId !== 'string' || !CONTENT_ID.test(operation.contentId)) throw batchError('BATCH_CONTENT_ID_INVALID', 'A Content-ID is invalid.');
-  if (typeof operation.url !== 'string' || operation.url.length > LONG_URL_CHARS || /[\s\u0000-\u001f\u007f\\]/.test(operation.url) || !/^https?:\/\/[^/]+\/api\/data\/v\d+\.\d+\/[^#]+$/.test(operation.url)) throw batchError('BATCH_URL_INVALID', 'An embedded request URL is invalid or too long.');
+  if (operation.targetContentId !== undefined) {
+    if (!inChangeset || operation.method !== 'PATCH' || typeof operation.targetContentId !== 'string' || !CONTENT_ID.test(operation.targetContentId) || earlierCreates?.has(operation.targetContentId) !== true || operation.url !== `$${operation.targetContentId}`) {
+      throw batchError('BATCH_URL_INVALID', 'An embedded Content-ID request target is invalid.');
+    }
+  } else if (typeof operation.url !== 'string' || operation.url.length > LONG_URL_CHARS || /[\s\u0000-\u001f\u007f\\]/.test(operation.url) || !/^https?:\/\/[^/]+\/api\/data\/v\d+\.\d+\/[^#]+$/.test(operation.url)) {
+    throw batchError('BATCH_URL_INVALID', 'An embedded request URL is invalid or too long.');
+  }
   const lines: string[] = [];
   const seen = new Set<string>();
   const entries = Object.entries(operation.headers).sort(([left], [right]) => (left.toLowerCase() < right.toLowerCase() ? -1 : 1));
@@ -74,8 +82,8 @@ function validateOperation(operation: WireOperation, inChangeset: boolean): stri
   return lines;
 }
 
-function part(operation: WireOperation, inChangeset: boolean): string {
-  const headerLines = validateOperation(operation, inChangeset);
+function part(operation: WireOperation, inChangeset: boolean, earlierCreates?: ReadonlySet<string>): string {
+  const headerLines = validateOperation(operation, inChangeset, earlierCreates);
   const embedded = `${operation.method} ${operation.url} HTTP/1.1\r\n${headerLines.map((line) => `${line}\r\n`).join('')}\r\n${operation.bodyText ?? ''}`;
   return `Content-Type: application/http\r\nContent-Transfer-Encoding: binary\r\nContent-ID: ${operation.contentId}\r\n\r\n${embedded}\r\n`;
 }
@@ -107,7 +115,12 @@ export function serializeBatch(items: readonly WireItem[], boundaries: Boundarie
     if (!BOUNDARY.test(token) || expected.has(token)) throw batchError('BATCH_BOUNDARY_INVALID', 'A changeset boundary is invalid or not unique.');
     expected.set(token, item.operations.length + 1);
     let body = '';
-    for (const operation of item.operations) { claim(operation); body += `--${token}\r\n${part(operation, true)}`; }
+    const earlierCreates = new Set<string>();
+    for (const operation of item.operations) {
+      claim(operation);
+      body += `--${token}\r\n${part(operation, true, earlierCreates)}`;
+      if (operation.method === 'POST') earlierCreates.add(operation.contentId);
+    }
     segments.push(`--${boundaries.batch}\r\nContent-Type: multipart/mixed;boundary=${token}\r\n\r\n${body}--${token}--\r\n`);
   }
   if (count === 0) throw batchError('BATCH_EMPTY', 'A batch needs at least one operation.');

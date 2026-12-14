@@ -1,6 +1,6 @@
 # dataverse-weave
 
-> A typed, tree-shakeable TypeScript client for the Microsoft Dataverse Web API with exact numerics, unknown-outcome-aware writes, batch, FetchXML, Search, SQL, saved views, operations, email, and a typed model-driven form (XRM) layer. Public Beta `0.1.0-beta.2` is available under `next`. Install with `npm install dataverse-weave@next` and `npm install --save-dev dataverse-weave-codegen@next`. This file only points at the canonical guides; the guides are the source of truth.
+> A typed, tree-shakeable TypeScript client for the Microsoft Dataverse Web API with exact numerics, unknown-outcome-aware writes, batch, FetchXML, Search, SQL, saved views, operations, email, and a typed model-driven form (XRM) layer. Public Beta `0.1.0-beta.3` is available under `next`. Install with `npm install dataverse-weave@next` and `npm install --save-dev dataverse-weave-codegen@next`. This file only points at the canonical guides; the guides are the source of truth.
 
 Entry points (import only these): dataverse-weave, dataverse-weave/node, dataverse-weave/query, dataverse-weave/batch, dataverse-weave/fetchxml, dataverse-weave/operations, dataverse-weave/testing, dataverse-weave/xrm, dataverse-weave/testing/xrm. Public declarations: api/*.api.md.
 Generated entry points (in `./dataverse.generated/`): `server.js` (Node.js/NestJS default: `createClient()` reads `DATAVERSE_CONNECTION`), `client.js` / `index.js` (browsers, Dataverse Web Resources `{ kind: 'session' }`, Vite dev proxy, standalone SPAs, or explicit `{ url, auth }`), `xrm.js` (model-driven forms).
@@ -48,7 +48,7 @@ Generated entry points (in `./dataverse.generated/`): `server.js` (Node.js/NestJ
 - [Duplicate detection](docs/guides/duplicate-detection.md)
 - [Relationships](docs/guides/relationships.md)
 - [Lookups and choices](docs/guides/lookups-and-choices.md)
-- [Batch, bulk and atomic changesets](docs/guides/batch.md)
+- [Batch, bulk and atomic changesets](docs/guides/batch.md): `atomic`, `plan`/`execute`, same-changeset staged-record updates (`tx.update(Entity, tx.ref(created), patch)`), `getBatchReport`, `bulkOperations`
 - [Files and images](docs/guides/files-and-images.md)
 - [Actions, functions and custom APIs](docs/guides/operations.md)
 - [Activities and email](docs/guides/activities-and-email.md)

@@ -185,6 +185,7 @@ export interface ChangesetBuilder<Schema, Scope> {
     ref<Entity extends string>(handle: CreateHandle<Entity, Scope>): StagedRef<Entity, Scope>;
     // Warning: (ae-forgotten-export) The symbol "UpdateOf_2" needs to be exported by the entry point batch.d.ts
     update<Descriptor extends AnyEntityDescriptorShape, Patch extends WithStaged<Descriptor, UpdateOf_2<Descriptor>, Scope>>(descriptor: Descriptor & RegisteredDescriptor<Schema, Descriptor>, id: Guid<NameOf<Descriptor>>, patch: Patch & ExactKeys<Patch, WithStaged<Descriptor, UpdateOf_2<Descriptor>, Scope>>, options?: BatchUpdateOptions): OperationHandle;
+    update<Descriptor extends AnyEntityDescriptorShape, Patch extends WithStaged<Descriptor, UpdateOf_2<Descriptor>, Scope>>(descriptor: Descriptor & RegisteredDescriptor<Schema, Descriptor>, target: StagedRef<NameOf<Descriptor>, Scope>, patch: Patch & ExactKeys<Patch, WithStaged<Descriptor, UpdateOf_2<Descriptor>, Scope>>): OperationHandle;
 }
 
 // Warning: (ae-forgotten-export) The symbol "DataverseClient" needs to be exported by the entry point batch.d.ts

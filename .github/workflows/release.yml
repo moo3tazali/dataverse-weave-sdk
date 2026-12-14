@@ -273,15 +273,47 @@ jobs:
             fi
             npm publish "./$tarball" --provenance --access public --tag "$DIST_TAG"
             published_integrity=""
-            for attempt in 1 2 3 4 5 6; do
-              published_integrity="$(npm view "$name@$version" dist.integrity 2> /dev/null || true)"
-              if [ "$published_integrity" = "$local_integrity" ]; then
-                break
+            verify_state="not-yet-visible"
+            verify_detail="no registry response observed yet"
+            for delay in 5 10 10 10 15 15 15 15 15 15 15 15 15 15 15 0; do
+              set +e
+              published_integrity="$(npm view "$name@$version" dist.integrity 2> "$RUNNER_TEMP/npm-verify.err")"
+              verify_status=$?
+              set -e
+              if [ "$verify_status" -ne 0 ] || [ -z "$published_integrity" ]; then
+                if grep -Eq 'E404|404 Not Found' "$RUNNER_TEMP/npm-verify.err" || [ "$verify_status" -eq 0 ]; then
+                  verify_state="not-yet-visible"
+                  verify_detail="$name@$version not yet visible on npm registry"
+                else
+                  verify_state="transient-query-error"
+                  verify_detail="npm view failed transiently for $name@$version"
+                fi
+              elif [ "$published_integrity" != "$local_integrity" ]; then
+                echo "::error::$name@$version is on the registry with an integrity that differs from the packed tarball (expected $local_integrity, observed $published_integrity)" >&2
+                exit 1
+              else
+                set +e
+                published_tag="$(npm view "$name" "dist-tags.$DIST_TAG" 2> "$RUNNER_TEMP/npm-verify-tag.err")"
+                tag_verify_status=$?
+                set -e
+                if [ "$tag_verify_status" -ne 0 ]; then
+                  verify_state="transient-query-error"
+                  verify_detail="dist-tag query failed transiently for $name"
+                elif [ "$published_tag" != "$version" ]; then
+                  verify_state="dist-tag-mismatch"
+                  verify_detail="dist-tag $DIST_TAG currently points to '${published_tag:-nothing}' instead of '$version'"
+                else
+                  verify_state="verified"
+                  break
+                fi
               fi
-              sleep 10
+              if [ "$delay" -gt 0 ]; then
+                echo "[publish-verify] $name@$version: $verify_state ($verify_detail); waiting ${delay}s..."
+                sleep "$delay"
+              fi
             done
-            if [ "$published_integrity" != "$local_integrity" ]; then
-              echo "::error::$name@$version is on the registry with an integrity that differs from the packed tarball" >&2
+            if [ "$verify_state" != "verified" ]; then
+              echo "::error::$name@$version post-publish verification failed in state '$verify_state': $verify_detail" >&2
               exit 1
             fi
           done

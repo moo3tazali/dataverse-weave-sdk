@@ -22,7 +22,7 @@ export function expectStatus(response: ReadResponse, expected: Expected): void {
   if (!STATUSES[expected].includes(response.status)) throw mappingError('RESPONSE_STATUS_UNEXPECTED', 'The success response status is not one this operation maps.', response.status);
 }
 
-function entityIdHeader(origin: string, descriptor: DescriptorView, response: ReadResponse): string | undefined {
+export function entityIdHeader(origin: string, descriptor: DescriptorView, response: ReadResponse): string | undefined {
   const values = ['odata-entityid', 'location'].map((name) => response.headers[name]).filter((value): value is string => typeof value === 'string' && value.length > 0);
   let found: string | undefined;
   for (const value of values) {
