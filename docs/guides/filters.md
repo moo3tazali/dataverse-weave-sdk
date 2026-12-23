@@ -93,6 +93,14 @@ export async function taggedAccounts(client: DataverseClient<Schema>) {
 }
 ```
 
+## Negating query functions
+
+`f.not(...)` also applies to Dataverse functions. Dataverse does not accept a `not()` around a function, so the SDK rewrites the negation when it builds the request. A function with a native counterpart is sent as that counterpart: `f.not(f.in(...))` is sent as `NotIn`, and `f.not(f.notIn(...))` as `In`. The pairs are `In`/`NotIn`, `Between`/`NotBetween`, `Under`/`NotUnder`, `ContainValues`/`DoesNotContainValues`, `EqualUserId`/`NotEqualUserId` and `EqualBusinessId`/`NotEqualBusinessId`, and each works in both directions. The rewrite covers the whole filter, including `and()` and `or()` (the SDK applies De Morgan's laws) and the filter of an expanded collection. Two negations cancel, so `not(not(...))` sends the function itself.
+
+Every other Dataverse function has no native counterpart, so `not()` cannot be applied to it. Such a negation fails with `FILTER_NEGATION_UNSUPPORTED` (kind `query`, outcome `not-submitted`). The message names the function and never its values. The check runs when the query is executed, before a token is requested and before any request is sent. Defining the query and `debugQuery` do not raise it. A negation that cancels out, such as a double `not()`, is accepted.
+
+A native counterpart keeps Dataverse's own semantics, including what it returns for rows whose field has no value. The SDK does not change those results, so check the behavior against your own data if your filter depends on rows without a value. The rewrite is covered by synthetic protocol tests and was not run against a live environment in this release.
+
 ## Parameter aliases
 
 A parameter alias moves a value out of the filter text and sends it as a typed query parameter. It is useful when the same value appears more than once, or when you want the value kept apart from the filter structure.

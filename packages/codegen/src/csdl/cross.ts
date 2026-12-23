@@ -10,6 +10,28 @@ import type { CsdlEntityType, CsdlModel } from './parse.js';
 
 const MAX_REPORTED = 25;
 
+/** Entity types of the document by unqualified name. A name held by more than one type is ambiguous, and the callers below never guess between them. */
+export function typesByName(model: CsdlModel): Map<string, CsdlEntityType[]> {
+  const byName = new Map<string, CsdlEntityType[]>();
+  for (const type of model.entityTypes.values()) {
+    const list = byName.get(type.name) ?? [];
+    list.push(type);
+    byName.set(type.name, list);
+  }
+  return byName;
+}
+
+/** A type followed by its base types, nearest first. A cycle in the document ends the walk. */
+export function typeChain(model: CsdlModel, type: CsdlEntityType): CsdlEntityType[] {
+  const chain: CsdlEntityType[] = [];
+  const seen = new Set<string>();
+  for (let current: CsdlEntityType | undefined = type; current !== undefined && !seen.has(current.qualifiedName); current = current.baseType === undefined ? undefined : model.entityTypes.get(current.baseType)) {
+    seen.add(current.qualifiedName);
+    chain.push(current);
+  }
+  return chain;
+}
+
 function lookup<Value>(model: CsdlModel, type: CsdlEntityType, pick: (type: CsdlEntityType) => Value | undefined): Value | undefined {
   const seen = new Set<string>();
   let current: CsdlEntityType | undefined = type;
@@ -55,12 +77,7 @@ function navigationProblem(model: CsdlModel, declared: string, target: string, c
 
 /** Throws `CODEGEN_CSDL_MISMATCH` listing (sorted, bounded) every disagreement between the selected-entity IR and the CSDL document. */
 export function crossValidate(model: CsdlModel, ir: SchemaIr): void {
-  const byName = new Map<string, CsdlEntityType[]>();
-  for (const type of model.entityTypes.values()) {
-    const list = byName.get(type.name) ?? [];
-    list.push(type);
-    byName.set(type.name, list);
-  }
+  const byName = typesByName(model);
   const problems: string[] = [];
   for (const entity of ir.entities) {
     const types = byName.get(entity.logicalName);

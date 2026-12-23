@@ -26,8 +26,21 @@ export interface WireOperation {
   readonly contentId: string;
   readonly method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
   readonly url: string;
-  /** Narrow internal Content-ID target (`'1'`, ...) for a changeset PATCH targeting an earlier create (`url` must be `'$' + targetContentId`). */
+  /**
+   * Narrow internal Content-ID target (`'1'`, ...) of a changeset request whose URL names an earlier create. Only the forms in
+   * `STAGED_PATH` are admitted.
+   */
   readonly targetContentId?: string;
+  /**
+   * Content-ID of an earlier create that the body refers to as `$N` (the `@odata.id` of a staged association endpoint). The body must
+   * be exactly `{"@odata.id":"$N"}`, and the writer verifies the reference the same way as `targetContentId`.
+   */
+  readonly bodyContentId?: string;
+  /**
+   * Trusted internal flag set only by the create stager: this operation creates a record, so a later operation of the same changeset may
+   * reference it. It is never inferred from the method, so an association POST can never be a Content-ID target.
+   */
+  readonly createsRecord?: boolean;
   readonly headers: Readonly<Record<string, string>>;
   readonly bodyText?: string;
 }
@@ -56,17 +69,31 @@ export function utf8Length(text: string): number {
   return bytes;
 }
 
+/**
+ * What may follow `$N` in the URL of a request that references an earlier create, per method: nothing (update), a collection navigation `$ref` (associate with a
+ * staged parent) or one member of it (disassociate with a staged parent). A bare DELETE of `$N` is never admitted.
+ */
+const STAGED_PATH: Partial<Record<WireOperation['method'], RegExp>> = {
+  PATCH: /^$/,
+  POST: /^\/[A-Za-z_]\w*\/\$ref$/,
+  DELETE: /^\/[A-Za-z_]\w*\([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\)\/\$ref$/,
+};
+
 function validateOperation(operation: WireOperation, inChangeset: boolean, earlierCreates?: ReadonlySet<string>): string[] {
   if (!METHODS.has(operation.method)) throw batchError('BATCH_METHOD_INVALID', 'An embedded request uses an unsupported method.');
   if (inChangeset && operation.method === 'GET') throw batchError('BATCH_GET_IN_CHANGESET', 'A GET cannot be part of a changeset.');
   if (typeof operation.contentId !== 'string' || !CONTENT_ID.test(operation.contentId)) throw batchError('BATCH_CONTENT_ID_INVALID', 'A Content-ID is invalid.');
-  if (operation.targetContentId !== undefined) {
-    if (!inChangeset || operation.method !== 'PATCH' || typeof operation.targetContentId !== 'string' || !CONTENT_ID.test(operation.targetContentId) || earlierCreates?.has(operation.targetContentId) !== true || operation.url !== `$${operation.targetContentId}`) {
-      throw batchError('BATCH_URL_INVALID', 'An embedded Content-ID request target is invalid.');
+  // A reference must name a genuine create staged earlier in this changeset, and the URL or body must be exactly the form built from it.
+  const earlier = (id: string): boolean => inChangeset && earlierCreates?.has(id) === true;
+  const { targetContentId: target, bodyContentId: bodyTarget } = operation;
+  if (target !== undefined) {
+    if (!earlier(target) || typeof operation.url !== 'string' || !operation.url.startsWith(`$${target}`) || STAGED_PATH[operation.method]?.test(operation.url.slice(target.length + 1)) !== true) {
+      throw batchError('BATCH_URL_INVALID', 'An embedded Content-ID reference is invalid.');
     }
   } else if (typeof operation.url !== 'string' || operation.url.length > LONG_URL_CHARS || /[\s\u0000-\u001f\u007f\\]/.test(operation.url) || !/^https?:\/\/[^/]+\/api\/data\/v\d+\.\d+\/[^#]+$/.test(operation.url)) {
     throw batchError('BATCH_URL_INVALID', 'An embedded request URL is invalid or too long.');
   }
+  if (bodyTarget !== undefined && (!earlier(bodyTarget) || operation.method !== 'POST' || !operation.url.endsWith('/$ref') || operation.bodyText !== `{"@odata.id":"$${bodyTarget}"}`)) throw batchError('BATCH_URL_INVALID', 'An embedded Content-ID reference is invalid.');
   const lines: string[] = [];
   const seen = new Set<string>();
   const entries = Object.entries(operation.headers).sort(([left], [right]) => (left.toLowerCase() < right.toLowerCase() ? -1 : 1));
@@ -119,7 +146,7 @@ export function serializeBatch(items: readonly WireItem[], boundaries: Boundarie
     for (const operation of item.operations) {
       claim(operation);
       body += `--${token}\r\n${part(operation, true, earlierCreates)}`;
-      if (operation.method === 'POST') earlierCreates.add(operation.contentId);
+      if (operation.createsRecord === true) earlierCreates.add(operation.contentId);
     }
     segments.push(`--${boundaries.batch}\r\nContent-Type: multipart/mixed;boundary=${token}\r\n\r\n${body}--${token}--\r\n`);
   }

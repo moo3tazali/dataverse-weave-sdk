@@ -1,6 +1,6 @@
 export { getServerErrorDetails, getTransportErrorCause, type ServerErrorDetails } from './server-error.js';
 export type { HttpRequest, HttpResponse, HttpTransport } from './transport.js';
-import type { AnyEntityDescriptorShape, ChoiceDomain, LookupFieldKeys } from './schema/types.js';
+import type { AnyEntityDescriptorShape, ChoiceDomain, LookupFieldKeys, WritableLookupTargets } from './schema/types.js';
 export type { BooleanManagedProperty, BooleanManagedPropertyWrite, ChoiceDomain, CreateInput, EmailFacet, EntityRow, FacetTargets, Lookup, ReadFields, ResolvedLookup, RowMeta, Schema, SchemaFacets, UnscopedGuid, UpdateInput } from './schema/types.js';
 export { createSchema } from './schema/register.js';
 export { dateOnly, instant, wallClock } from './internal/temporal.js';
@@ -81,11 +81,12 @@ export interface PolymorphicLookupHeader<Target extends string> {
 export type LookupFieldHeader<Target extends string> = SingleLookupHeader<Target> | PolymorphicLookupHeader<Target>;
 /**
  * The value type a write accepts for a lookup with this header: a `Guid` of the target for a single-target lookup, an {@link EntityRef} for a polymorphic one.
+ * A polymorphic target whose generated header has no `navigation` can be read but not written, so it is not accepted.
  * Both include `null`, but generated field types accept `null` only for lookups the schema marks as clearable (polymorphic lookups never are).
  */
 export type LookupWrite<Header> = Header extends SingleLookupHeader<infer Target>
   ? Guid<Target> | null
-  : Header extends PolymorphicLookupHeader<infer Target> ? EntityRef<Target> | null : never;
+  : Header extends { readonly kind: 'polymorphic' } ? EntityRef<WritableLookupTargets<Header>> | null : never;
 /**
  * The shape of one generated entity descriptor: the table header, its column, relationship and key descriptors, and optional File and Image columns.
  * Applications normally use the generated constants (`Account`) rather than naming this type.

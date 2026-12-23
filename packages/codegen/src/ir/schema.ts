@@ -147,7 +147,7 @@ export interface ChoiceDomainIr {
 
 export const DIAGNOSTIC_REASONS = [
   'unsupported-attribute-type', 'unknown-datetime-behavior', 'file-image-not-emitted', 'lookup-navigation-unresolved', 'key-member-unavailable',
-  'table-type-unavailable', 'table-type-unrecognized', 'precision-source-unrecognized', 'status-state-incomplete', 'reserved-name', 'facet-source-unavailable', 'facet-target-not-selected', 'facet-navigation-unresolved', 'polymorphic-navigation', 'key-inactive', 'unknown-source-type',
+  'table-type-unavailable', 'table-type-unrecognized', 'precision-source-unrecognized', 'status-state-incomplete', 'reserved-name', 'facet-source-unavailable', 'facet-target-not-selected', 'facet-navigation-unresolved', 'polymorphic-navigation', 'key-inactive', 'unknown-source-type', 'shared-navigation-reconciled',
 ] as const;
 export type DiagnosticReason = (typeof DIAGNOSTIC_REASONS)[number];
 export interface DiagnosticIr {

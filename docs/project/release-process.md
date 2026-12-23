@@ -1,6 +1,6 @@
 # Release process
 
-This page describes how a version of `dataverse-weave` and `dataverse-weave-codegen` goes from a merged change to a package on npm, and how a bad release is recovered. The current public Beta is `0.1.0-beta.3` under the npm dist-tag `next`.
+This page describes how a version of `dataverse-weave` and `dataverse-weave-codegen` goes from a merged change to a package on npm, and how a bad release is recovered. The current public Beta is `0.1.0-beta.4` under the npm dist-tag `next`.
 
 ## Principles
 

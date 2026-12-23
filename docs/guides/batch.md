@@ -53,6 +53,41 @@ The SDK serializes the follow-up update as `PATCH $N HTTP/1.1` with `If-Match: *
 
 TypeScript cannot express every rule about staged references, so the runtime enforces them: a reference from another changeset, a top-level staged update, a wrong-entity target, a forward reference, a raw create handle, a forged object, or any use after the callback returned is rejected before sending (`BATCH_REF_FOREIGN`, `BATCH_REF_ENTITY_MISMATCH`, `BATCH_REF_FORWARD`, `BATCH_REF_INVALID`, `BATCH_BUILDER_CLOSED`). Raw strings such as `"$1"` are never accepted as record identifiers (`ADDRESS_INVALID`).
 
+### Linking records created earlier in the same changeset
+
+`associate` and `disassociate` inside `atomic` or `plan.changeset` accept a staged reference (`tx.ref(handle)`) for an earlier create of the same changeset as an endpoint. `associate` accepts one as the parent, as the target, or as both. `disassociate` accepts one only as the parent. Top-level `plan.associate` and `plan.disassociate` take only `ref(entity, id)`.
+
+<!-- snippet: examples/writes/batch.ts#atomic-staged-relationship -->
+```ts
+export async function createAccountWithLinkedContact(client: DataverseClient<Schema>) {
+  const report = await createBatch(client).atomic((tx) => {
+    const account = tx.create(Account, { newExternalref: 'SYN-030', name: 'Example Parent' });
+    const contact = tx.create(Contact, { lastname: 'Example', emailaddress1: 'example@example.test' });
+    // Both endpoints are staged: the link is POST $1/contact_customer_accounts/$ref with @odata.id $2.
+    tx.associate(tx.ref(account), Account.Relationships.contact_customer_accounts, tx.ref(contact));
+  });
+  return report;
+}
+```
+
+A staged endpoint is sent as a Content-ID reference (`$N`) in the request URL or in the `@odata.id` of the body, so the protocol resolves it to the record that the earlier create of the same changeset produced. `N` and `M` are the Content-IDs of the earlier creates:
+
+| Operation | Parent | Target | Request in the changeset |
+| --- | --- | --- | --- |
+| `associate` | `tx.ref(handle)` | `ref(entity, id)` | `POST $N/<navigation>/$ref`, with `@odata.id` the absolute URL of the target record |
+| `associate` | `ref(entity, id)` | `tx.ref(handle)` | `POST <absolute parent URL>/<navigation>/$ref`, with `@odata.id` `$M` |
+| `associate` | `tx.ref(handle)` | `tx.ref(handle)` | `POST $N/<navigation>/$ref`, with `@odata.id` `$M` |
+| `disassociate` | `tx.ref(handle)` | `ref(entity, id)` | `DELETE $N/<navigation>(<guid>)/$ref`, with no body |
+| `disassociate` | any | `tx.ref(handle)` | rejected: `BATCH_REF_UNSUPPORTED` |
+
+A staged create cannot be the target of `disassociate`. Its reference would have to sit inside a navigation key, and neither the OData protocol nor the Web API documents that form inside a changeset. Do not send it as a raw request either: in a test environment, one undocumented variant returned success and deleted the record instead of removing the link. The call is a compile error, and the runtime rejects it with `BATCH_REF_UNSUPPORTED` before any authentication or request. Other invalid endpoints keep their own codes: a foreign, forged, closed or raw-handle reference, a wrong-entity target (`BATCH_REF_ENTITY_MISMATCH`), and a `"$1"` string (`BATCH_RELATIONSHIP_PARENT_INVALID` or `RELATIONSHIP_TARGET_INVALID`).
+
+The receipt of a relationship operation reports the parent and target Guids. For a staged endpoint, each Guid is taken from the receipt of its create in the same committed changeset, never stored on a reusable plan. If that identity is missing or malformed, the operation reports `succeeded` with `resultStatus: 'unavailable'` and `errorCode: 'MISSING_ENTITY_ID'`. A rolled-back changeset rolls back its associations together with its creates.
+
+To remove a link to a record created in the same changeset, disassociate it after the changeset commits, using the collection relationship handle with the record's Guid (see [relationships](relationships.md)). Relationship operations between records that already exist keep their GUID endpoints and their existing request format.
+
+The four supported forms and the rollback were verified against a live Dataverse test environment on a one-to-many relationship, by reading the committed link back. Many-to-many relationships use the same requests and are covered by synthetic protocol tests only.
+
 A changeset can mix `create`, `update`, `delete`, `associate` and `disassociate` for collection relationships. Each operation takes the options its ordinary counterpart takes: `ifMatch` on update and delete (see [concurrency and ETags](concurrency-etags.md)), `duplicateDetection: 'prevent'` on create and on update by `Guid` (see [duplicate detection](duplicate-detection.md)).
 
 <!-- snippet: examples/writes/batch.ts#atomic-mixed -->

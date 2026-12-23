@@ -26,7 +26,7 @@ Property keys are the camelCase of the column SchemaName (`primaryContactId`), a
 
 ## Contracts agents get wrong
 
-Normal filtering is `.where(...)` only. See [Filters](guides/filters.md) and [The query builder](guides/query-dsl.md).
+Normal filtering is `.where(...)` only. See [Filters](guides/filters.md) and [The query builder](guides/query-dsl.md). `f.not(...)` around a Dataverse query function is sent as its native counterpart (`In` becomes `NotIn`); a function without one fails with `FILTER_NEGATION_UNSUPPORTED` before anything is sent.
 
 `money`, `decimal` and `int64` are exact text, never `number`; converting to a number needs an explicit opt-in. See [Exact numerics](guides/exact-numerics.md). Dates have three distinct kinds with separate constructors. See [Dates and time](guides/dates-and-time.md).
 
@@ -50,7 +50,7 @@ Search, SQL, saved views, FetchXML, operations and email are lazy modules on the
 
 Forms: use generated form definitions with the XRM host, not `Xrm.Internal` or the DOM. See the [XRM host guide](xrm/host-guide.md) and [FormXML](xrm/formxml.md). A control `RECOMMENDATION` is advisory (`addNotification`), only `ERROR` blocks a save, and `applied` is true only when the host answered `true`; `form.save` forwards `saveMode` and `useSchedulingEngine` independently; every `signal` is validated before the host is called. What is proven offline and what needs a real browser is covered in the [XRM host guide](xrm/host-guide.md).
 
-Required operation collection output needs an explicit `value: []` for an empty result; missing content is a mapping error, preserving observed HTTP success. Foreign or inconsistent batch response parts cannot prove anonymous receipts or stop certainty; independently correlated Content-IDs retain their evidence. Inside an atomic changeset (`atomic` or `plan.changeset`), `tx.update(Entity, tx.ref(created), patch)` updates an earlier staged create via native `PATCH $N` with `If-Match: *` and resolves the update receipt GUID from the create response (explicit `ifMatch` and `duplicateDetection` are rejected). Send preflight failures retain known draft recovery evidence. Opened upload inputs are released even when initialization fails, with bounded local cleanup and no server rollback claim.
+Required operation collection output needs an explicit `value: []` for an empty result; missing content is a mapping error, preserving observed HTTP success. Foreign or inconsistent batch response parts cannot prove anonymous receipts or stop certainty; independently correlated Content-IDs retain their evidence. Inside an atomic changeset (`atomic` or `plan.changeset`), `tx.update(Entity, tx.ref(created), patch)` updates an earlier staged create via native `PATCH $N` with `If-Match: *` and resolves the update receipt GUID from the create response (explicit `ifMatch` and `duplicateDetection` are rejected). `tx.associate` accepts `tx.ref(created)` as the parent, the target or both; `tx.disassociate` accepts it as the parent only (`BATCH_REF_UNSUPPORTED` otherwise). Send preflight failures retain known draft recovery evidence. Opened upload inputs are released even when initialization fails, with bounded local cleanup and no server rollback claim.
 
 ## Where facts live
 

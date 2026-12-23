@@ -19,7 +19,7 @@ import type { ReadResponse } from '../internal/read-context.js';
 import type { SensitiveParts } from '../internal/batch-sensitive.js';
 import { classify, uncertainStatus } from '../write/execute.js';
 import type { ParsedItem, ParsedPart } from './mime-reader.js';
-import type { PlanData, PlannedOperation } from './plan.js';
+import type { CreatedIds, PlanData, PlannedOperation } from './plan.js';
 import type { BatchOutcome, BatchReceipt, GroupOutcome, OperationResult, SafeOperationError } from './types.js';
 
 const NOT_FOUND = '0x80040217';
@@ -57,12 +57,12 @@ function inner(part: ParsedPart, maxBytes: number, sensitiveParts?: SensitivePar
   return { response: { status: part.status, headers: part.headers, body, ...(requestId !== undefined && /^[0-9a-f-]{16,64}$/i.test(requestId) ? { requestId } : {}) }, bodyValid };
 }
 
-function fromPart(operation: PlannedOperation, part: ParsedPart, maxBytes: number, sensitiveParts?: SensitiveParts, resolvedAddress?: string): Result {
+function fromPart(operation: PlannedOperation, part: ParsedPart, maxBytes: number, sensitiveParts?: SensitiveParts, createdIds: CreatedIds = new Map()): Result {
   const { response, bodyValid } = inner(part, maxBytes, sensitiveParts);
   if (part.status >= 200 && part.status < 300) {
     if (!bodyValid) return Object.freeze({ ...base(operation), outcome: 'succeeded', resultStatus: 'unavailable', status: part.status, errorCode: 'RESPONSE_JSON_INVALID' });
     try {
-      const mapped = operation.map(response, resolvedAddress);
+      const mapped = operation.map(response, createdIds);
       return Object.freeze(operation.kind === 'get'
         ? { ...base(operation), outcome: 'succeeded', resultStatus: 'decoded', status: part.status, data: mapped }
         : { ...base(operation), outcome: 'succeeded', resultStatus: 'decoded', status: part.status, receipt: mapped as BatchReceipt }) as Result;
@@ -171,8 +171,7 @@ export function interpret(plan: PlanData, response: readonly ParsedItem[], maxBy
       groupOutcome.set(planned.group.id, 'committed');
       const createdIds = new Map<number, string>();
       for (const operation of operations) {
-        const resolvedAddress = operation.targetOrdinal === undefined ? undefined : createdIds.get(operation.targetOrdinal);
-        const result = fromPart(operation, byId.get(operation.id) as ParsedPart, maxBytes, sensitiveParts, resolvedAddress);
+        const result = fromPart(operation, byId.get(operation.id) as ParsedPart, maxBytes, sensitiveParts, createdIds);
         if (operation.kind === 'create' && result.outcome === 'succeeded' && result.resultStatus === 'decoded' && 'receipt' in result && result.receipt.kind === 'created') {
           createdIds.set(operation.ordinal, result.receipt.id);
         }

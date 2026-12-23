@@ -171,9 +171,9 @@ export interface ChangesetBuilder<Schema, Scope> {
     // Warning: (ae-forgotten-export) The symbol "NameKeys" needs to be exported by the entry point batch.d.ts
     // Warning: (ae-forgotten-export) The symbol "CollectionRelationshipOf" needs to be exported by the entry point batch.d.ts
     // Warning: (ae-forgotten-export) The symbol "DescriptorOf" needs to be exported by the entry point batch.d.ts
-    // Warning: (ae-forgotten-export) The symbol "EntityRefOf" needs to be exported by the entry point batch.d.ts
+    // Warning: (ae-forgotten-export) The symbol "EndpointOf" needs to be exported by the entry point batch.d.ts
     // Warning: (ae-forgotten-export) The symbol "TargetNameOfRel_2" needs to be exported by the entry point batch.d.ts
-    associate<const Parent extends NameKeys<Schema>, const Rel extends CollectionRelationshipOf<DescriptorOf<Schema, Parent>>>(parent: EntityRefOf<Parent>, relationship: Rel, target: EntityRefOf<TargetNameOfRel_2<Rel>>): OperationHandle;
+    associate<const Parent extends NameKeys<Schema>, const Rel extends CollectionRelationshipOf<DescriptorOf<Schema, Parent>>>(parent: EndpointOf<Parent, Scope>, relationship: Rel, target: EndpointOf<TargetNameOfRel_2<Rel>, Scope>): OperationHandle;
     // Warning: (ae-forgotten-export) The symbol "WithStaged" needs to be exported by the entry point batch.d.ts
     // Warning: (ae-forgotten-export) The symbol "CreateOf_2" needs to be exported by the entry point batch.d.ts
     // Warning: (ae-forgotten-export) The symbol "RegisteredDescriptor" needs to be exported by the entry point batch.d.ts
@@ -181,7 +181,8 @@ export interface ChangesetBuilder<Schema, Scope> {
     // Warning: (ae-forgotten-export) The symbol "NameOf" needs to be exported by the entry point batch.d.ts
     create<Descriptor extends AnyEntityDescriptorShape, Input extends WithStaged<Descriptor, CreateOf_2<Descriptor>, Scope>>(descriptor: Descriptor & RegisteredDescriptor<Schema, Descriptor>, input: Input & ExactKeys<Input, WithStaged<Descriptor, CreateOf_2<Descriptor>, Scope>>, options?: BatchCreateOptions): CreateHandle<NameOf<Descriptor>, Scope>;
     delete<Descriptor extends AnyEntityDescriptorShape>(descriptor: Descriptor & RegisteredDescriptor<Schema, Descriptor>, id: Guid<NameOf<Descriptor>>, options?: BatchDeleteOptions): OperationHandle;
-    disassociate<const Parent extends NameKeys<Schema>, const Rel extends CollectionRelationshipOf<DescriptorOf<Schema, Parent>>>(parent: EntityRefOf<Parent>, relationship: Rel, target: EntityRefOf<TargetNameOfRel_2<Rel>>): OperationHandle;
+    // Warning: (ae-forgotten-export) The symbol "EntityRefOf" needs to be exported by the entry point batch.d.ts
+    disassociate<const Parent extends NameKeys<Schema>, const Rel extends CollectionRelationshipOf<DescriptorOf<Schema, Parent>>>(parent: EndpointOf<Parent, Scope>, relationship: Rel, target: EntityRefOf<TargetNameOfRel_2<Rel>>): OperationHandle;
     ref<Entity extends string>(handle: CreateHandle<Entity, Scope>): StagedRef<Entity, Scope>;
     // Warning: (ae-forgotten-export) The symbol "UpdateOf_2" needs to be exported by the entry point batch.d.ts
     update<Descriptor extends AnyEntityDescriptorShape, Patch extends WithStaged<Descriptor, UpdateOf_2<Descriptor>, Scope>>(descriptor: Descriptor & RegisteredDescriptor<Schema, Descriptor>, id: Guid<NameOf<Descriptor>>, patch: Patch & ExactKeys<Patch, WithStaged<Descriptor, UpdateOf_2<Descriptor>, Scope>>, options?: BatchUpdateOptions): OperationHandle;

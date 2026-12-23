@@ -24,15 +24,16 @@
     "@types/node": "26.6.4",
     "@types/xrm": "9.0.97",
     "esbuild": "0.28.2",
-    "semver": "7.8.5",
+    "semver": "7.8.6",
     "typedoc": "0.28.20",
     "typescript": "5.8.3",
-    "vite": "8.3.6",
+    "vite": "8.3.7",
     "vitest": "5.0.3"
   },
   "overrides": {
     "@microsoft/api-extractor": {
-      "minimatch": "11.0.10"
+      "minimatch": "11.0.10",
+      "semver": "7.8.6"
     }
   },
   "engines": {

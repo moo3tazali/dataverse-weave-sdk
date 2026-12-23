@@ -848,8 +848,12 @@ export interface LookupTarget<Entity extends string> extends EntityHeader<Entity
     readonly navigation?: string;
 }
 
+// Warning: (ae-forgotten-export) The symbol "WritableLookupTargets" needs to be exported by the entry point index.d.ts
+//
 // @public
-export type LookupWrite<Header> = Header extends SingleLookupHeader<infer Target> ? Guid<Target> | null : Header extends PolymorphicLookupHeader<infer Target> ? EntityRef<Target> | null : never;
+export type LookupWrite<Header> = Header extends SingleLookupHeader<infer Target> ? Guid<Target> | null : Header extends {
+    readonly kind: 'polymorphic';
+} ? EntityRef<WritableLookupTargets<Header>> | null : never;
 
 // Warning: (ae-forgotten-export) The symbol "AnyEntityDescriptor" needs to be exported by the entry point index.d.ts
 // Warning: (ae-forgotten-export) The symbol "LookupFieldKeys" needs to be exported by the entry point index.d.ts
@@ -1647,8 +1651,8 @@ export type WallClockString = string & {
 
 // Warnings were encountered during analysis:
 //
-// dist/schema/types.d.ts:335:5 - (ae-forgotten-export) The symbol "EntityOf" needs to be exported by the entry point index.d.ts
-// dist/schema/types.d.ts:377:5 - (ae-undocumented) Missing documentation for "__index".
+// dist/schema/types.d.ts:345:5 - (ae-forgotten-export) The symbol "EntityOf" needs to be exported by the entry point index.d.ts
+// dist/schema/types.d.ts:387:5 - (ae-undocumented) Missing documentation for "__index".
 // dist/search/types.d.ts:401:9 - (ae-forgotten-export) The symbol "ScopeParam" needs to be exported by the entry point index.d.ts
 // dist/search/types.d.ts:403:5 - (ae-undocumented) Missing documentation for "query".
 // dist/search/types.d.ts:406:5 - (ae-undocumented) Missing documentation for "query".

@@ -86,11 +86,11 @@ The register records each accepted advisory as `KNOWN VULNERABILITY — RISK ACC
 
 | Advisory | Package and version | Severity | Dependents | Review by |
 | --- | --- | --- | --- | --- |
-| GHSA-g3hv-75wg-m249 (CVE-2026-118764) | `minimatch` 10.2.6 | moderate | `typedoc` | 2026-12-18 |
-| GHSA-c859-jr93-m5j4 (CVE-2026-140006) | `minimatch` 10.2.6 | moderate | `typedoc` | 2026-12-18 |
+| GHSA-g3hv-75wg-m249 (CVE-2026-118764) | `minimatch` 10.2.6 | moderate | `typedoc` | 2027-01-22 |
+| GHSA-c859-jr93-m5j4 (CVE-2026-140006) | `minimatch` 10.2.6 | moderate | `typedoc` | 2027-01-22 |
 | GHSA-hp3w-g68c-fv3c | `sprintf-js` 1.0.3 | moderate | `argparse` (on the API Extractor path) | 2027-01-09 |
 
-The listed copies are development tooling only. No fixed release of `sprintf-js` is available for the affected range. TypeDoc 0.28.20 requires `minimatch` 10.x. The patches for the two minimatch advisories are in 11.0.1 and 11.0.8, respectively. API Extractor uses the scoped override to 11.0.10.
+The listed copies are development tooling only. No fixed release of `sprintf-js` is available for the affected range. TypeDoc 0.28.20 requires `minimatch` 10.x. The patches for the two minimatch advisories are in 11.0.1 and 11.0.8, respectively. API Extractor uses the scoped override to 11.0.10. TypeDoc 0.28.20 does not run with minimatch 11 (it calls a method that release line removed), so the same override is not available for it.
 
 The `ci` workflow and the release workflows run the policy audit as a blocking step.
 

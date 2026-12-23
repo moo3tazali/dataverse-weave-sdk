@@ -12,6 +12,12 @@ import { compareCodeUnits } from '../util/json.js';
  */
 const PSEUDO_TARGETS: ReadonlySet<string> = new Set(['unresolvedaddress']);
 
+/** The lookup columns the facets are derived from (owner table and attribute). A CSDL reconciliation may remove a facet target only through these columns. */
+export const FACET_LOOKUPS = {
+  regarding: { owner: 'email', attribute: 'regardingobjectid' },
+  party: { owner: 'activityparty', attribute: 'partyid' },
+} as const;
+
 function navigationOf(rows: readonly RawRelationship[], owner: string, attribute: string, target: string): string | undefined {
   const names = [...new Set(rows.filter((row) => row.referencingEntity === owner && row.referencingAttribute === attribute && row.referencedEntity === target && row.referencingNavigation !== undefined).map((row) => row.referencingNavigation as string))];
   return names.length === 1 ? names[0] : undefined;
@@ -37,12 +43,12 @@ export function deriveFacets(raw: RawMetadata, selected: ReadonlySet<string>, di
   const regardingTargets = attribute(email, 'regardingobjectid')?.targets;
   if (regardingTargets === undefined) { diagnostics.push({ entity: 'email', subject: 'regardingobjectid', reason: 'facet-source-unavailable' }); return undefined; }
   const partyRows = raw.entities.find((entity) => entity.logicalName === 'activityparty')?.manyToOne ?? raw.facetSources?.activityPartyRelationships;
-  const regarding = targetsOf('email', 'regardingobjectid', 'regardingobjectid', regardingTargets, selected, email.manyToOne, diagnostics);
+  const regarding = targetsOf(FACET_LOOKUPS.regarding.owner, FACET_LOOKUPS.regarding.attribute, 'regardingobjectid', regardingTargets, selected, email.manyToOne, diagnostics);
   const parties: EmailFacetIr['parties'][number][] = [];
   for (const role of PARTY_ROLES as readonly PartyRole[]) {
     const targets = attribute(email, role)?.targets;
     if (targets === undefined) { diagnostics.push({ entity: 'email', subject: role, reason: 'facet-source-unavailable' }); continue; }
-    parties.push({ role, targets: targetsOf('activityparty', 'partyid', role, targets, selected, partyRows, diagnostics) });
+    parties.push({ role, targets: targetsOf(FACET_LOOKUPS.party.owner, FACET_LOOKUPS.party.attribute, role, targets, selected, partyRows, diagnostics) });
   }
   // Roles are stored in code-unit order, like every other collection of the IR, so the snapshot bytes do not depend on the order this function walks them.
   parties.sort((left, right) => compareCodeUnits(left.role, right.role));

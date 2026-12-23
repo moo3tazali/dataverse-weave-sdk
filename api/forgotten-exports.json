@@ -124,7 +124,8 @@
       "UserViewListOptions": "Type-level helper referenced by a public signature; not re-exported (pulled in by the export closure).",
       "ValidAlias": "Type-level helper referenced by a public signature; not re-exported (pulled in by the export closure).",
       "ValueOf": "Type-level helper referenced by a public signature; not re-exported (pulled in by the export closure).",
-      "ViewExecuteOptions": "Type-level helper referenced by a public signature; not re-exported (pulled in by the export closure)."
+      "ViewExecuteOptions": "Type-level helper referenced by a public signature; not re-exported (pulled in by the export closure).",
+      "WritableLookupTargets": "Type-level helper referenced by a public signature; not re-exported (pulled in by the export closure)."
     },
     "./node": {
       "AuthProvider": "exported from root: import type from 'dataverse-weave'",
@@ -159,6 +160,7 @@
       "DqfFieldKey": "Internal helper type referenced by a public signature; not part of the nameable vocabulary (KEEP INTERNAL).",
       "DqfSpec": "Internal helper type referenced by a public signature; not part of the nameable vocabulary (KEEP INTERNAL).",
       "DuplicateDetectionOptions": "exported from root: import type from 'dataverse-weave'",
+      "EndpointOf": "Internal helper type referenced by a public signature; not part of the nameable vocabulary (KEEP INTERNAL).",
       "EntitiesOf": "Internal helper type referenced by a public signature; not part of the nameable vocabulary (KEEP INTERNAL).",
       "EntityHeader": "exported from root: import type from 'dataverse-weave'",
       "EntityRefOf": "Internal helper type referenced by a public signature; not part of the nameable vocabulary (KEEP INTERNAL).",

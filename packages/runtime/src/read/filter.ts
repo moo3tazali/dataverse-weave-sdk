@@ -15,7 +15,7 @@ export type Node =
   | { readonly t: 'cmp'; readonly op: 'eq' | 'ne' | 'gt' | 'ge' | 'lt' | 'le'; readonly field: string; readonly value: Operand }
   | { readonly t: 'null'; readonly field: string; readonly negate: boolean }
   | { readonly t: 'str'; readonly fn: 'contains' | 'startswith' | 'endswith'; readonly field: string; readonly value: Operand }
-  | { readonly t: 'fn'; readonly call: string; readonly negate: boolean }
+  | { readonly t: 'fn'; readonly name: string; readonly field: string; readonly args: string }
   | { readonly t: 'bool'; readonly op: 'and' | 'or'; readonly items: readonly Node[] }
   | { readonly t: 'not'; readonly item: Node }
   | { readonly t: 'lambda'; readonly op: 'any' | 'all'; readonly navigation: string; readonly child: Node };
@@ -144,7 +144,7 @@ function between(ctx: FilterContext, selector: unknown, low: unknown, high: unkn
 }
 
 function arrayFunction(ctx: FilterContext, field: FieldView, name: string, items: readonly string[]): Predicate {
-  return make({ t: 'fn', call: `Microsoft.Dynamics.CRM.${name}(PropertyName='${field.logicalName}',PropertyValues=[${items.join(',')}])`, negate: false }, ctx);
+  return make({ t: 'fn', name, field: field.logicalName, args: `,PropertyValues=[${items.join(',')}]` }, ctx);
 }
 
 function combine(ctx: FilterContext, op: 'and' | 'or', items: readonly unknown[]): Predicate {
@@ -167,15 +167,13 @@ function lambda(ctx: FilterContext, op: 'any' | 'all', navigation: unknown, buil
   return make({ t: 'lambda', op, navigation, child }, ctx);
 }
 
+/** A lambda never contains a function: `lambda` rejects one when it is built. */
 function containsFunction(node: Node): boolean {
-  switch (node.t) {
-    case 'fn': return true;
-    case 'not': return containsFunction(node.item);
-    case 'bool': return node.items.some(containsFunction);
-    case 'lambda': return containsFunction(node.child);
-    default: return false;
-  }
+  return node.t === 'fn' || (node.t === 'not' ? containsFunction(node.item) : node.t === 'bool' && node.items.some(containsFunction));
 }
+
+/** Dataverse functions with a native negative counterpart, in adjacent pairs: each is the negation of the other. */
+const NEGATION_PAIRS = ['In', 'NotIn', 'Between', 'NotBetween', 'Under', 'NotUnder', 'ContainValues', 'DoesNotContainValues', 'EqualUserId', 'NotEqualUserId', 'EqualBusinessId', 'NotEqualBusinessId'];
 
 function dataverseFunction(ctx: FilterContext, descriptor: unknown, args: unknown): Predicate {
   const fn = descriptor as { readonly [DQF_MARK]?: true; readonly name?: string; readonly field?: string; readonly value?: string; readonly wire?: string } | null;
@@ -186,8 +184,8 @@ function dataverseFunction(ctx: FilterContext, descriptor: unknown, args: unknow
   const category = fn.field;
   const wanted = category === 'datetime' || category === 'lookup' || category === 'multichoice' ? category : 'integer';
   if (field.kind !== wanted) throw queryError('FILTER_FUNCTION_FIELD_INVALID', `${fn.name} requires a ${wanted} field.`, ['where', field.logicalName]);
-  const base = `Microsoft.Dynamics.CRM.${fn.name}(PropertyName='${field.logicalName}'`;
-  const call = (argument = '') => make({ t: 'fn', call: `${base}${argument})`, negate: false }, ctx);
+  const name = fn.name;
+  const call = (args = '') => make({ t: 'fn', name, field: field.logicalName, args }, ctx);
   const fail = (reason: string): never => { throw queryError('FILTER_FUNCTION_VALUE_INVALID', `${fn.name}: ${reason}.`, ['where', field.logicalName]); };
   const hasValue = Object.hasOwn(record, 'value');
   if (fn.value === 'none') { if (hasValue) fail('this function takes no value'); return call(); }
@@ -215,11 +213,11 @@ function dataverseFunction(ctx: FilterContext, descriptor: unknown, args: unknow
       const list = value as unknown;
       if (!Array.isArray(list) || list.length === 0 || list.length > 150) fail('expected 1 to 150 choice values');
       const items = (list as unknown[]).map((entry) => { try { return arrayElementText(serializeLiteral({ ...field, kind: 'choice' } as FieldLike, entry), entry, field); } catch { return fail('invalid choice value'); } });
-      return call(`,PropertyValues=[${items.join(',')}]`);
+      return arrayFunction(ctx, field, name, items);
     }
     case 'period-year': {
       if (!Array.isArray(value) || value.length !== 2 || !(value as unknown[]).every((part) => typeof part === 'number' && Number.isSafeInteger(part) && part >= 0 && part <= 9999)) fail('expected [period, year] integers');
-      return call(`,PropertyValues=[${(value as number[]).map((part) => JSON.stringify(String(part))).join(',')}]`);
+      return arrayFunction(ctx, field, name, (value as number[]).map((part) => JSON.stringify(String(part))));
     }
     default: return fail('unsupported value kind');
   }
@@ -272,20 +270,29 @@ export function countConditions(node: Node): number {
   }
 }
 
-/** Deterministic OData `$filter` text. Lambda variables are named by nesting depth. */
-export function serializeNode(node: Node, depth = 0, scope = ''): string {
+/**
+ * Deterministic OData `$filter` text. Lambda variables are named by nesting depth. Dataverse rejects `not()` around its query functions, so a negation over a function
+ * is pushed down (`negated`, De Morgan) and the function is sent as its native counterpart; a subtree without functions keeps its literal `not()`.
+ */
+export function serializeNode(node: Node, depth = 0, scope = '', negated = false): string {
   const prefix = scope === '' ? '' : `${scope}/`;
   const operand = (value: Operand): string => ('lit' in value ? value.lit : 'alias' in value ? value.alias : `${prefix}${value.column}`);
+  const child = (item: Node, negate: boolean): string => {
+    const pushed = negate && containsFunction(item);
+    const text = serializeNode(item, depth, scope, pushed);
+    return negate && !pushed ? `not(${text})` : item.t === 'bool' ? `(${text})` : text;
+  };
   switch (node.t) {
     case 'cmp': return `${prefix}${node.field} ${node.op} ${operand(node.value)}`;
     case 'null': return `${prefix}${node.field} ${node.negate ? 'ne' : 'eq'} null`;
     case 'str': return `${node.fn}(${prefix}${node.field},${operand(node.value)})`;
-    case 'fn': return node.call;
-    case 'not': return `not(${serializeNode(node.item, depth, scope)})`;
-    case 'bool': return node.items.map((item) => {
-      const text = serializeNode(item, depth, scope);
-      return item.t === 'bool' ? `(${text})` : text;
-    }).join(` ${node.op} `);
+    case 'fn': {
+      const name = negated ? NEGATION_PAIRS[NEGATION_PAIRS.indexOf(node.name) ^ 1] : node.name;
+      if (!name) throw queryError('FILTER_NEGATION_UNSUPPORTED', `${node.name} cannot be negated.`, ['where']);
+      return `Microsoft.Dynamics.CRM.${name}(PropertyName='${node.field}'${node.args})`;
+    }
+    case 'not': return child(node.item, !negated);
+    case 'bool': return node.items.map((item) => child(item, negated)).join(` ${negated === (node.op === 'or') ? 'and' : 'or'} `);
     case 'lambda': {
       const variable = `o${depth + 1}`;
       return `${prefix}${node.navigation}/${node.op}(${variable}:${serializeNode(node.child, depth + 1, variable)})`;

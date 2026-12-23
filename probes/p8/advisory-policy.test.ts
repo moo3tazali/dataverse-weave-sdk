@@ -211,7 +211,7 @@ describe('advisory policy', () => {
     const typedocOnly = scanLockfile({ lockfileVersion: 3, packages: { '': { name: 'synthetic-root' }, 'node_modules/minimatch': { version: '10.2.6', dev: true }, 'node_modules/typedoc': { version: '0.28.20', dev: true, dependencies: { minimatch: '^10.2.5' } } } });
     const decision = acceptFinding({ primaryId: MINI_ID, ids: [MINI_ID], package: 'minimatch', version: '10.2.6', severity: 'moderate', range: '>=7.0.0 <11.0.1', now: Date.parse(realMini.reviewBy), register: testRegister, lock: typedocOnly });
     expect(decision.blocking).toBe(true);
-    expect(decision.reason).toMatch(/expired on 2026-12-18/);
+    expect(decision.reason).toMatch(/expired on 2027-01-22/);
   });
 
   it('case #18 an edited picomatch record no longer matches the code authorization digest and fails', () => {

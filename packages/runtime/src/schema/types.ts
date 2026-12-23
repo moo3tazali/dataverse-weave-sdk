@@ -257,6 +257,13 @@ type ChoiceUnknown<Domain> = Domain extends ChoiceDomain<infer Id, number> ? Unk
 type ChoiceExplicitWrite<Domain> = Domain extends ChoiceDomain<infer Id, number> ? ChoiceWrite<Id> : never;
 /** The union of target table names of a lookup header. */
 export type LookupTargets<Header> = Header extends SingleLookupHeader<infer Target> ? Target : Header extends PolymorphicLookupHeader<infer Target> ? Target : never;
+/**
+ * The targets a lookup can be written to. A generated polymorphic target without a `navigation` can be read but not bound (the write would fail with
+ * `LOOKUP_NAVIGATION_MISSING`), so it is left out; a header that only says `navigation?` keeps every target.
+ */
+export type WritableLookupTargets<Header> = Header extends { readonly kind: 'polymorphic'; readonly targets: infer Targets }
+  ? { [Entity in keyof Targets & string]: 'navigation' extends keyof Targets[Entity] ? Entity : never }[keyof Targets & string]
+  : LookupTargets<Header>;
 
 /** Kinds whose value type does not depend on the rest of the field literal are resolved with no per-field instantiation. */
 interface StaticValueMap {
@@ -284,7 +291,7 @@ type ReadDynamic<Field> =
   : never;
 /** Writes accept a known `ChoiceValue` or an explicit `ChoiceWrite`; a read-only `UnknownChoice` is never a write value. */
 type WriteDynamic<Field> =
-  Field extends { readonly kind: 'lookup'; readonly lookup: infer Header } ? (Header extends SingleLookupHeader<infer Target> ? Guid<Target> : Header extends PolymorphicLookupHeader<infer Target> ? EntityRef<Target> : never)
+  Field extends { readonly kind: 'lookup'; readonly lookup: infer Header } ? (Header extends SingleLookupHeader<infer Target> ? Guid<Target> : EntityRef<WritableLookupTargets<Header>>)
   : Field extends { readonly kind: 'choice'; readonly domain: infer Domain } ? ChoiceKnown<Domain> | ChoiceExplicitWrite<Domain>
   : Field extends { readonly kind: 'multichoice'; readonly domain: infer Domain } ? readonly (ChoiceKnown<Domain> | ChoiceExplicitWrite<Domain>)[]
   : ReadDynamic<Field>;

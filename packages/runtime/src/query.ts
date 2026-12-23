@@ -89,12 +89,7 @@ function walk(node: Node, operators: Set<string>, fields: Set<string>): number {
     case 'cmp': operators.add(node.op); fields.add(node.field); return 1;
     case 'null': operators.add(node.negate ? 'isNotNull' : 'isNull'); fields.add(node.field); return 1;
     case 'str': operators.add(node.fn); fields.add(node.field); return 1;
-    case 'fn': {
-      const name = /^Microsoft\.Dynamics\.CRM\.([A-Za-z]+)\(PropertyName='([a-z_][a-z0-9_]*)'/.exec(node.call);
-      operators.add(name?.[1] ?? 'function');
-      if (name?.[2]) fields.add(name[2]);
-      return 1;
-    }
+    case 'fn': operators.add(node.name); fields.add(node.field); return 1;
     case 'not': operators.add('not'); return 1 + walk(node.item, operators, fields);
     case 'bool': operators.add(node.op); return 1 + node.items.reduce((total, item) => total + walk(item, operators, fields), 0);
     case 'lambda': operators.add(node.op); return 1 + walk(node.child, operators, fields);

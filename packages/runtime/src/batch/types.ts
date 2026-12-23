@@ -5,7 +5,7 @@
 import type { ErrorKind, Guid } from '../index.js';
 import type { DefaultShape, DescriptorOf, EntitiesOf, NameOf, ExecutionOptions, RegisteredDescriptor } from '../read/types.js';
 import type { RelationshipReceipt } from '../relationships/types.js';
-import type { CreateInput, FieldsOf, LookupTargets, RelationshipDescriptor, UpdateInput, AnyEntityDescriptorShape } from '../schema/types.js';
+import type { CreateInput, FieldsOf, RelationshipDescriptor, UpdateInput, WritableLookupTargets, AnyEntityDescriptorShape } from '../schema/types.js';
 import type { CreateReceipt, DeleteReceipt, ExactKeys, ReturnProjection, UpdateReceipt } from '../write/types.js';
 import type { DuplicateDetectionOptions, NoDuplicateDetectionOptions, Etag } from '../index.js';
 
@@ -170,7 +170,10 @@ export interface CreateHandle<Entity extends string, Scope> {
   /** Type-only brand scoping the handle to one changeset; it does not exist at runtime. */
   readonly __scope: (scope: Scope) => Scope;
 }
-/** A reference to an earlier create of the same changeset. It is not a Guid or an EntityRef and is accepted only as a lookup value or as the target of `update` inside that changeset. */
+/**
+ * A reference to an earlier create of the same changeset, returned by `tx.ref(handle)`. It is not a Guid or an EntityRef. Inside that changeset it is accepted
+ * as a lookup value, as the target of `update`, as the parent or (for `associate`) the target of a relationship operation, and nowhere else.
+ */
 export interface StagedRef<Entity extends string, Scope> {
   /** Discriminant of a staged reference. */
   readonly kind: 'staged-ref';
@@ -233,7 +236,7 @@ export interface PlanExecutionOptions extends BatchExecutionOptions {
 }
 
 /* ---------- payload shapes ---------- */
-type StagedFor<Field, Scope> = Field extends { readonly kind: 'lookup'; readonly lookup: infer Header } ? StagedRef<LookupTargets<Header>, Scope> : never;
+type StagedFor<Field, Scope> = Field extends { readonly kind: 'lookup'; readonly lookup: infer Header } ? StagedRef<WritableLookupTargets<Header>, Scope> : never;
 /** Lookup fields additionally accept a staged reference of a permitted target; every other value is the ordinary write value. */
 type WithStaged<Descriptor, Base, Scope> = { readonly [Key in keyof Base]: Base[Key] | (Key extends keyof FieldsOf<Descriptor> ? StagedFor<FieldsOf<Descriptor>[Key], Scope> : never) };
 type CreateOf<Descriptor> = Descriptor extends AnyEntityDescriptorShape ? CreateInput<Descriptor> : never;
@@ -243,6 +246,8 @@ type RelationshipsOf<Descriptor> = Descriptor extends { readonly relationships: 
 type CollectionRelationshipOf<Descriptor> = { [Key in keyof RelationshipsOf<Descriptor>]: RelationshipsOf<Descriptor>[Key] extends { readonly kind: 'many-to-one' } ? never : RelationshipsOf<Descriptor>[Key] }[keyof RelationshipsOf<Descriptor>];
 type TargetNameOfRel<Rel> = Rel extends { readonly target: { readonly logicalName: infer Target extends string } } ? Target : never;
 type EntityRefOf<Entity extends string> = { readonly entity: Entity; readonly id: Guid<Entity> };
+/** A relationship endpoint: a record by its `ref(entity, id)`, or an earlier create of the same changeset by `tx.ref(handle)`. */
+type EndpointOf<Entity extends string, Scope> = EntityRefOf<Entity> | StagedRef<Entity, Scope>;
 type NameKeys<Schema> = Extract<keyof EntitiesOf<Schema>, string>;
 
 /** The staging surface of one changeset. There is no `get` (Dataverse forbids a GET inside a changeset) and no nested changeset or batch. */
@@ -289,26 +294,30 @@ export interface ChangesetBuilder<Schema, Scope> {
   /**
    * Stages an association of `target` with `parent` through a collection (one-to-many or many-to-many) relationship. A single-valued navigation is not
    * associated here: set its lookup in a create or update (`RELATIONSHIP_CARDINALITY_INVALID`). It accepts no options.
-   * @param parent - `ref(entity, id)` of the parent record (`BATCH_RELATIONSHIP_PARENT_INVALID` for anything else).
+   * Either endpoint may be a staged create of this changeset (`tx.ref(handle)`), in any combination; the Content-ID reference is sent as the
+   * request's URL (staged parent) or as its `@odata.id` (staged target), and the parent's or target's Guid is in the receipt once the changeset commits.
+   * @param parent - `ref(entity, id)` of the parent record, or `tx.ref(handle)` of an earlier create (`BATCH_RELATIONSHIP_PARENT_INVALID` for a value that names no registered entity).
    * @param relationship - Generated relationship descriptor of the parent entity (`RELATIONSHIP_UNKNOWN` otherwise).
-   * @param target - `ref(entity, id)` of the related record, of the relationship's target entity.
+   * @param target - `ref(entity, id)` of the related record, or `tx.ref(handle)` of an earlier create of the relationship's target entity.
    * @returns An opaque handle; the outcome is in the report.
+   * @throws `BATCH_REF_FOREIGN`, `BATCH_REF_INVALID`, `BATCH_REF_ENTITY_MISMATCH` or `BATCH_BUILDER_CLOSED` for a bad staged endpoint (see `tx.ref`), `RELATIONSHIP_TARGET_INVALID` for a non-reference target.
    */
-  associate<const Parent extends NameKeys<Schema>, const Rel extends CollectionRelationshipOf<DescriptorOf<Schema, Parent>>>(parent: EntityRefOf<Parent>, relationship: Rel, target: EntityRefOf<TargetNameOfRel<Rel>>): OperationHandle;
+  associate<const Parent extends NameKeys<Schema>, const Rel extends CollectionRelationshipOf<DescriptorOf<Schema, Parent>>>(parent: EndpointOf<Parent, Scope>, relationship: Rel, target: EndpointOf<TargetNameOfRel<Rel>, Scope>): OperationHandle;
   /**
    * Stages removal of the association between `parent` and `target` through a collection relationship; the records themselves are not deleted.
-   * It accepts no options.
-   * @param parent - `ref(entity, id)` of the parent record.
+   * It accepts no options. The parent may be a staged create of this changeset. The target must be a `ref(entity, id)`: a staged create cannot be
+   * disassociated inside the changeset (`BATCH_REF_UNSUPPORTED`), because its reference would have to sit in a navigation key. Disassociate it after the commit instead.
+   * @param parent - `ref(entity, id)` of the parent record, or `tx.ref(handle)` of an earlier create of this changeset.
    * @param relationship - Generated collection relationship descriptor of the parent entity.
-   * @param target - `ref(entity, id)` of the related record.
+   * @param target - `ref(entity, id)` of the related record (a staged create is a compile error and `BATCH_REF_UNSUPPORTED` at runtime).
    * @returns An opaque handle; the outcome is in the report.
    */
-  disassociate<const Parent extends NameKeys<Schema>, const Rel extends CollectionRelationshipOf<DescriptorOf<Schema, Parent>>>(parent: EntityRefOf<Parent>, relationship: Rel, target: EntityRefOf<TargetNameOfRel<Rel>>): OperationHandle;
+  disassociate<const Parent extends NameKeys<Schema>, const Rel extends CollectionRelationshipOf<DescriptorOf<Schema, Parent>>>(parent: EndpointOf<Parent, Scope>, relationship: Rel, target: EntityRefOf<TargetNameOfRel<Rel>>): OperationHandle;
   /**
-   * Returns a staged reference to an earlier create of this same changeset, for use as a lookup value or as the target of a later `update` in it. The reference is not a Guid
-   * or an `EntityRef`, and it is revoked when the callback returns.
+   * Returns a staged reference to an earlier create of this same changeset, for use as a lookup value, as the target of a later `update`, or as an endpoint of a
+   * later `associate` in it. The reference is not a Guid or an `EntityRef`, and it is revoked when the callback returns.
    * @param handle - The handle returned by `create` in this changeset (`BATCH_REF_INVALID` for anything else, `BATCH_REF_FOREIGN` for another changeset).
-   * @returns A reference accepted only as a permitted lookup value or `update` target inside this changeset.
+   * @returns A reference accepted only as a permitted lookup value, `update` target, or relationship endpoint inside this changeset.
    */
   ref<Entity extends string>(handle: CreateHandle<Entity, Scope>): StagedRef<Entity, Scope>;
 }

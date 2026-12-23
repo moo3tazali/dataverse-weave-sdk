@@ -4,7 +4,7 @@ The command line generator for `dataverse-weave`. It reads table, column, relati
 metadata from your Dataverse environment (or from a committed snapshot) and writes typed source files that your application imports. It runs at development or
 build time and is never imported by application code.
 
-**Public Beta:** `dataverse-weave-codegen@0.1.0-beta.3` is available under the npm dist-tag `next`. See the root `README.md` for live Dataverse Web API, XRM browser, and local Windows certification scope.
+**Public Beta:** `dataverse-weave-codegen@0.1.0-beta.4` is available under the npm dist-tag `next`. See the root `README.md` for live Dataverse Web API, XRM browser, and local Windows certification scope.
 
 ## Install and use
 

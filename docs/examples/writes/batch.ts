@@ -26,6 +26,18 @@ export async function createAndUpdateInChangeset(client: DataverseClient<Schema>
 }
 // #endregion atomic-staged-update
 
+// #region atomic-staged-relationship
+export async function createAccountWithLinkedContact(client: DataverseClient<Schema>) {
+  const report = await createBatch(client).atomic((tx) => {
+    const account = tx.create(Account, { newExternalref: 'SYN-030', name: 'Example Parent' });
+    const contact = tx.create(Contact, { lastname: 'Example', emailaddress1: 'example@example.test' });
+    // Both endpoints are staged: the link is POST $1/contact_customer_accounts/$ref with @odata.id $2.
+    tx.associate(tx.ref(account), Account.Relationships.contact_customer_accounts, tx.ref(contact));
+  });
+  return report;
+}
+// #endregion atomic-staged-relationship
+
 // #region read-report
 export function createdIds(report: BatchReport) {
   const ids: Guid<string>[] = [];

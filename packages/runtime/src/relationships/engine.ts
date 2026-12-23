@@ -42,7 +42,7 @@ function write(kind: Kind, clear = false) {
         const field = b.rel.referencingAttribute === undefined ? undefined : fieldByWire(b.parent, b.rel.referencingAttribute);
         if (field?.clearable !== true || field.lookup?.kind !== 'single') throw queryError('RELATIONSHIP_CLEAR_UNSUPPORTED', 'Only an ordinary nullable single-target lookup relationship can be cleared; owner, customer and other polymorphic clears are not certified.', [b.navigation]);
       } else targetId = targetIdOf(b.rel, target);
-      const wire = refRequest(kind, b.context.origin, b.parent.header.entitySetName, b.id, b.navigation, b.rel, targetId);
+      const wire = refRequest(kind, b.context.origin, `${b.parent.header.entitySetName}(${b.id})`, b.navigation, b.rel, targetId);
       const request: WriteRequest = { method: wire.method, url: b.context.webApiUrl(wire.path), ...(wire.bodyText === undefined ? {} : { bodyText: wire.bodyText }), headers: parsed.headers, options: parsed.execution, replay: parsed.replay, feature: 'odata' };
       const response = await executeWrite(b.context, request);
       expectStatus(response, 'relationship');

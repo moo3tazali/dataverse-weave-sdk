@@ -25,13 +25,17 @@ export function targetIdOf(rel: RelationshipView, value: unknown): string {
   return record.id.toLowerCase();
 }
 
-/** `clear` is the single-valued `set(null)`: it deletes the navigation `$ref` and carries no target. */
-export function refRequest(kind: RelationshipKind, origin: string, parentSet: string, parentId: string, navigation: string, rel: RelationshipView, targetId: string | undefined): RefRequest {
-  const root = `${parentSet}(${parentId})/${navigation}`;
-  const body = targetId === undefined ? undefined : JSON.stringify({ '@odata.id': `${origin}/api/data/v9.2/${rel.target.entitySetName}(${targetId})` });
-  if (kind === 'set') return targetId === undefined ? { method: 'DELETE', path: `${root}/$ref` } : { method: 'PUT', path: `${root}/$ref`, bodyText: body as string };
+/**
+ * `parent` is the record path `set(id)`, or a staged `$N` in a batch changeset; `target` is the target GUID, or a staged `$N` (only for an
+ * association in a batch, where it becomes the `@odata.id` reference). `clear` is the single-valued `set(null)`: it deletes the navigation `$ref`
+ * and carries no target.
+ */
+export function refRequest(kind: RelationshipKind, origin: string, parent: string, navigation: string, rel: RelationshipView, target: string | undefined): RefRequest {
+  const root = `${parent}/${navigation}`;
+  const body = target === undefined ? undefined : JSON.stringify({ '@odata.id': target[0] === '$' ? target : `${origin}/api/data/v9.2/${rel.target.entitySetName}(${target})` });
+  if (kind === 'set') return target === undefined ? { method: 'DELETE', path: `${root}/$ref` } : { method: 'PUT', path: `${root}/$ref`, bodyText: body as string };
   if (kind === 'associated') return { method: 'POST', path: `${root}/$ref`, bodyText: body as string };
-  return { method: 'DELETE', path: `${root}(${targetId as string})/$ref` };
+  return { method: 'DELETE', path: `${root}(${target as string})/$ref` };
 }
 
 export function relationshipReceipt(kind: RelationshipKind, parentEntity: string, parentId: string, rel: RelationshipView, targetId: string | undefined, status: number): unknown {

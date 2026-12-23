@@ -27,10 +27,10 @@
         "The production graph does not contain minimatch, verified by the production audit and the lockfile scope check.",
         "This acceptance covers typedoc as the only dependent; any other dependent of minimatch@10.2.6 fails the scope check."
       ],
-      "remediationPlan": "The first patched release is minimatch 11.0.1, which lies outside typedoc's declared range (typedoc 0.28.20 requires minimatch ^10.2.5). Remediate when a typedoc release accepts minimatch 11; forcing 11 earlier would break typedoc. Re-evaluate at the review date.",
-      "ownerApproval": "Repository owner approval 2026-11-18, reaffirmed 2026-12-03 in DW-SEC-004 for the same development-only scope",
-      "reviewed": "2026-11-18",
-      "reviewBy": "2026-12-18",
+      "remediationPlan": "The first patched release is minimatch 11.0.1, which lies outside typedoc's declared range (typedoc 0.28.20 requires minimatch ^10.2.5). Remediate when a typedoc release accepts minimatch 11; forcing 11 earlier would break typedoc. Re-evaluate at the review date. Re-evaluated 2026-12-22: typedoc 0.28.20 is still the latest release and requires ^10.2.5, no patched minimatch 10.x exists, and TypeStrong/typedoc#3151 is open and unreleased. typedoc 0.28.20 fails with the repository configuration on minimatch 11.0.8, 11.0.10, 11.0.12, 11.0.17 and 11.0.21 (mini.matchOne is not a function), so an override is not a compatible remediation.",
+      "ownerApproval": "Repository owner approval 2026-11-18, reaffirmed 2026-12-03 in DW-SEC-004 for the same development-only scope; renewed 2026-12-22 in DW-FIX-015 for the same development-only scope until 2027-01-22",
+      "reviewed": "2026-12-22",
+      "reviewBy": "2027-01-22",
       "upstream": [
         "https://github.com/advisories/GHSA-g3hv-75wg-m249",
         "https://github.com/TypeStrong/typedoc/pull/3151"
@@ -61,10 +61,10 @@
         "The policy checks development scope, exact installed version and the sole TypeDoc dependent. Production findings block independently.",
         "Require npm and OSV to agree on the accepted findings before admission."
       ],
-      "remediationPlan": "The first patched version is minimatch 11.0.8. TypeDoc 0.28.20 declares ^10.2.5, and the npm registry has no compatible patched 10.x release. Reassess when TypeDoc ships official minimatch 11 support or a patched compatible release becomes available.",
-      "ownerApproval": "Repository owner approval 2026-12-03 in DW-SEC-004: exact development-only acceptance while no official compatible fix is available",
-      "reviewed": "2026-12-03",
-      "reviewBy": "2026-12-18",
+      "remediationPlan": "The first patched version is minimatch 11.0.8. TypeDoc 0.28.20 declares ^10.2.5, and the npm registry has no compatible patched 10.x release. Reassess when TypeDoc ships official minimatch 11 support or a patched compatible release becomes available. Re-evaluated 2026-12-22: typedoc 0.28.20 is still the latest release and requires ^10.2.5, no patched minimatch 10.x exists, and TypeStrong/typedoc#3151 is open and unreleased. typedoc 0.28.20 fails with the repository configuration on minimatch 11.0.8, 11.0.10, 11.0.12, 11.0.17 and 11.0.21 (mini.matchOne is not a function), so an override is not a compatible remediation.",
+      "ownerApproval": "Repository owner approval 2026-12-03 in DW-SEC-004: exact development-only acceptance while no official compatible fix is available; renewed 2026-12-22 in DW-FIX-015 for the same development-only scope until 2027-01-22",
+      "reviewed": "2026-12-22",
+      "reviewBy": "2027-01-22",
       "upstream": [
         "https://github.com/advisories/GHSA-c859-jr93-m5j4",
         "https://github.com/TypeStrong/typedoc/pull/3151"

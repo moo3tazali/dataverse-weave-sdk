@@ -19,11 +19,14 @@ import { requireTable, requireVersionCondition } from '../write/admission.js';
 import { parseOptions } from '../write/conditions.js';
 import { serializePayload } from '../write/payload.js';
 import { createReceipt, deleteReceipt, entityIdHeader, expectStatus, updateReceipt } from '../write/receipts.js';
-import { contentId, issueHandle, issueReference, referenceResolver, resolveTargetReference, type GroupState } from './content-id.js';
+import { contentId, issueHandle, issueReference, referenceResolver, resolveTargetReference, type GroupState, type TargetReference } from './content-id.js';
 import { mappingError } from '../read/errors.js';
 import { MAX_OPERATIONS, type WireOperation } from './mime-writer.js';
 import type { OperationKind } from './types.js';
 import { LONG_URL_CHARS } from '../internal/long-query.js';
+
+/** Record ids of the creates a committed changeset reported, by staging ordinal. Built per execution; a plan never holds one. */
+export type CreatedIds = ReadonlyMap<number, string>;
 
 export interface PlannedOperation {
   readonly ordinal: number;
@@ -33,11 +36,9 @@ export interface PlannedOperation {
   readonly kind: OperationKind;
   /** The entity the request operates on (the parent entity for a relationship operation). */
   readonly entity: string;
-  /** For a changeset update targeting an earlier create, the staging ordinal of that create; identity is resolved per execution. */
-  readonly targetOrdinal?: number;
   readonly wire: Omit<WireOperation, 'contentId'>;
   /** Maps a 2xx response to its receipt (or read result). Throws a DataverseError when the success response cannot be mapped truthfully. */
-  readonly map: (response: ReadResponse, resolvedAddress?: string) => unknown;
+  readonly map: (response: ReadResponse, createdIds: CreatedIds) => unknown;
 }
 export interface PlannedGroup { readonly id: string; readonly operations: readonly PlannedOperation[] }
 export type PlannedItem =
@@ -105,7 +106,7 @@ function innerUrl(context: WriteContext, path: string, query?: string): string {
   return url.href;
 }
 
-type Spec = Pick<PlannedOperation, 'kind' | 'entity' | 'targetOrdinal' | 'wire' | 'map'>;
+type Spec = Pick<PlannedOperation, 'kind' | 'entity' | 'wire' | 'map'>;
 type Stager = (descriptor: DescriptorView, ordinal: number) => Spec;
 
 interface Stagers {
@@ -125,6 +126,13 @@ function admit(descriptor: DescriptorView, atomic: boolean, ifMatch?: string): v
 
 function operationHandle(): object { return Object.freeze({ kind: 'operation-handle' }); }
 
+/** The id the referenced create reported in this execution. Never fabricated: without one, the committed operation is reported with an unavailable result. */
+function createdId(reference: TargetReference, createdIds: CreatedIds, response: ReadResponse): string {
+  const id = createdIds.get(reference.ordinal);
+  if (id === undefined) throw mappingError('MISSING_ENTITY_ID', 'The referenced create did not provide a valid record identity.', response.status);
+  return id;
+}
+
 /** The staging methods of one builder. `group` is set inside a changeset; at top level, staged references do not exist. */
 function stagers(staging: Staging, group: GroupState | undefined, groupOperations: PlannedOperation[] | undefined): Stagers {
   const context = staging.context;
@@ -141,24 +149,36 @@ function stagers(staging: Staging, group: GroupState | undefined, groupOperation
   };
   const resolverFor = (ordinal: number) => (group === undefined ? undefined : referenceResolver(group, ordinal));
 
+  /** Either endpoint may name an earlier create of this changeset, except the target of `disassociate`: its reference would sit in a navigation key, which has no documented form. */
   const relationship = (kind: 'associate' | 'disassociate') => (parent: unknown, selector: unknown, target: unknown, options?: unknown): unknown => {
     refuseOptions(options);
-    const ref = typeof parent === 'object' && parent !== null ? parent as { readonly entity?: unknown; readonly id?: unknown } : undefined;
-    if (!ref || typeof ref.entity !== 'string' || !Object.hasOwn(context.entities, ref.entity)) return fail('BATCH_RELATIONSHIP_PARENT_INVALID', 'The parent must be ref(entity, id) of a registered entity.', ['parent']);
-    const descriptor = asDescriptor(context.entities[ref.entity]);
-    admit(descriptor, group !== undefined);
-    const parentId = guidOf(descriptor, ref.id);
-    const navigation = Object.keys(descriptor.relationships).find((key) => descriptor.relationships[key] === selector);
-    const rel = navigation === undefined ? undefined : descriptor.relationships[navigation] as RelationshipView;
-    if (rel === undefined) return fail('RELATIONSHIP_UNKNOWN', 'Not a generated relationship of the parent entity.', ['relationship']);
-    if (rel.kind === 'many-to-one') return fail('RELATIONSHIP_CARDINALITY_INVALID', 'A single-valued navigation is staged as a lookup field of an update, not as associate/disassociate.', [navigation as string]);
-    const targetId = targetIdOf(rel, target);
-    const wire = refRequest(kind === 'associate' ? 'associated' : 'disassociated', context.origin, descriptor.header.entitySetName, parentId, navigation as string, rel, targetId);
-    place(() => ({
-      kind, entity: descriptor.header.logicalName,
-      wire: { method: wire.method, url: innerUrl(context, wire.path), headers: headersFor(context, wire.bodyText === undefined ? {} : { 'Content-Type': 'application/json' }), ...(wire.bodyText === undefined ? {} : { bodyText: wire.bodyText }) },
-      map: (response) => { expectStatus(response, 'relationship'); return relationshipReceipt(kind === 'associate' ? 'associated' : 'disassociated', descriptor.header.logicalName, parentId, rel, targetId, response.status); },
-    }));
+    place((ordinal) => {
+      const stagedParent = resolveTargetReference(group, ordinal, undefined, parent);
+      const owner = stagedParent ?? (typeof parent === 'object' && parent !== null ? parent as { readonly entity?: unknown; readonly id?: unknown } : undefined);
+      if (!owner || typeof owner.entity !== 'string' || !Object.hasOwn(context.entities, owner.entity)) return fail('BATCH_RELATIONSHIP_PARENT_INVALID', 'The parent must be ref(entity, id) of a registered entity.', ['parent']);
+      const descriptor = asDescriptor(context.entities[owner.entity]);
+      admit(descriptor, group !== undefined);
+      const parentId = stagedParent ? undefined : guidOf(descriptor, owner.id);
+      const navigation = Object.keys(descriptor.relationships).find((key) => descriptor.relationships[key] === selector);
+      const rel = navigation === undefined ? undefined : descriptor.relationships[navigation] as RelationshipView;
+      if (rel === undefined) return fail('RELATIONSHIP_UNKNOWN', 'Not a generated relationship of the parent entity.', ['relationship']);
+      if (rel.kind === 'many-to-one') return fail('RELATIONSHIP_CARDINALITY_INVALID', 'A single-valued navigation is staged as a lookup field of an update, not as associate/disassociate.', [navigation as string]);
+      const stagedTarget = resolveTargetReference(group, ordinal, rel.target.logicalName, target);
+      if (stagedTarget && kind === 'disassociate') return fail('BATCH_REF_UNSUPPORTED', 'A staged create cannot be the target of disassociate; disassociate it by its Guid after the commit.', ['target']);
+      const targetId = stagedTarget ? undefined : targetIdOf(rel, target);
+      const wire = refRequest(`${kind}d`, context.origin, stagedParent?.ref ?? `${descriptor.header.entitySetName}(${parentId})`, navigation as string, rel, stagedTarget?.ref ?? targetId);
+      return {
+        kind, entity: descriptor.header.logicalName,
+        wire: {
+          method: wire.method, url: stagedParent ? wire.path : innerUrl(context, wire.path), headers: headersFor(context, wire.bodyText === undefined ? {} : { 'Content-Type': 'application/json' }),
+          ...(wire.bodyText === undefined ? {} : { bodyText: wire.bodyText }), ...(stagedParent && { targetContentId: stagedParent.id }), ...(stagedTarget && { bodyContentId: stagedTarget.id }),
+        },
+        map: (response, createdIds) => {
+          expectStatus(response, 'relationship');
+          return relationshipReceipt(`${kind}d`, descriptor.header.logicalName, parentId ?? createdId(stagedParent as TargetReference, createdIds, response), rel, targetId ?? createdId(stagedTarget as TargetReference, createdIds, response), response.status);
+        },
+      };
+    });
     return operationHandle();
   };
 
@@ -173,7 +193,7 @@ function stagers(staging: Staging, group: GroupState | undefined, groupOperation
         if (group !== undefined) handle = issueHandle(group, ordinal, descriptor.header.logicalName);
         return {
           kind: 'create', entity: descriptor.header.logicalName,
-          wire: { method: 'POST', url: innerUrl(context, descriptor.header.entitySetName), headers: headersFor(context, { 'Content-Type': 'application/json;type=entry', ...parsed.headers }), bodyText: body },
+          wire: { method: 'POST', url: innerUrl(context, descriptor.header.entitySetName), headers: headersFor(context, { 'Content-Type': 'application/json;type=entry', ...parsed.headers }), bodyText: body, createsRecord: true },
           map: (response) => { expectStatus(response, 'create'); return createReceipt(context.origin, descriptor, response); },
         };
       });
@@ -188,18 +208,18 @@ function stagers(staging: Staging, group: GroupState | undefined, groupOperation
           admit(descriptor, true, '*');
           const bodyText = serializePayload(descriptor, patch, { operation: 'update', ...(resolverFor(ordinal) ? { staged: resolverFor(ordinal) as never } : {}) });
           return {
-            kind: 'update', entity: descriptor.header.logicalName, targetOrdinal: stagedTarget.ordinal,
+            kind: 'update', entity: descriptor.header.logicalName,
             wire: {
               method: 'PATCH', url: stagedTarget.ref, targetContentId: stagedTarget.id,
               headers: headersFor(context, { 'Content-Type': 'application/json;type=entry', 'If-Match': '*' }),
               bodyText,
             },
-            map: (response, resolvedAddress) => {
+            map: (response, createdIds) => {
               expectStatus(response, 'update');
               const echoedId = entityIdHeader(context.origin, descriptor, response);
-              if (resolvedAddress === undefined) throw mappingError('MISSING_ENTITY_ID', 'The referenced create did not provide a valid record identity for this update.', response.status);
-              if (echoedId !== undefined && echoedId !== resolvedAddress) throw mappingError('MUTATION_IDENTITY_INVALID', 'The update response identity disagrees with the referenced create.', response.status);
-              return updateReceipt(resolvedAddress as never, response);
+              const address = createdId(stagedTarget, createdIds, response);
+              if (echoedId !== undefined && echoedId !== address) throw mappingError('MUTATION_IDENTITY_INVALID', 'The update response identity disagrees with the referenced create.', response.status);
+              return updateReceipt(address as never, response);
             },
           };
         }

@@ -55,18 +55,22 @@ export function referenceResolver(group: GroupState, ordinal: number): StagedRes
   };
 }
 
+/** A staged reference resolved for one operation: the earlier create it names, its Content-ID and its `$N` form. */
 export interface TargetReference {
   readonly ordinal: number;
   readonly id: string;
   readonly ref: string;
+  /** Logical name of the referenced create's entity. */
+  readonly entity: string;
 }
 
 /**
- * Resolves a staged reference used as the target of an `update`. Returns `undefined` when `value` is not a staged-reference or
- * create-handle object (so ordinary Guid/address validation runs). Throws a `batch` error (`not-submitted`) for any forged,
- * foreign, closed, forward, wrong-entity, or top-level staged target, or when a raw create handle is passed instead of `tx.ref(handle)`.
+ * Resolves a staged reference used as an operation endpoint (the target of an `update`, or a parent or target of a relationship operation).
+ * Returns `undefined` when `value` is not a staged-reference or create-handle object, so ordinary Guid/address validation runs. Otherwise throws a
+ * `batch` error (`not-submitted`) for a forged, foreign, closed, forward or top-level reference, a raw create handle passed instead of
+ * `tx.ref(handle)`, and, when `entity` is given, a reference to a different entity. Pass `entity` undefined when the caller takes the entity from the reference.
  */
-export function resolveTargetReference(group: GroupState | undefined, ordinal: number, entity: string, value: unknown): TargetReference | undefined {
+export function resolveTargetReference(group: GroupState | undefined, ordinal: number, entity: string | undefined, value: unknown): TargetReference | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
   const stage = references.get(value);
   if (stage === undefined) {
@@ -78,7 +82,7 @@ export function resolveTargetReference(group: GroupState | undefined, ordinal: n
   if (group === undefined || stage.group !== group) return failure('BATCH_REF_FOREIGN', 'A staged reference is valid only inside the changeset that staged the create.');
   if (!group.active) return failure('BATCH_BUILDER_CLOSED', 'The changeset builder is closed.');
   if (stage.ordinal >= ordinal) return failure('BATCH_REF_FORWARD', 'A staged reference must point to an earlier create.');
-  if (stage.entity !== entity) return failure('BATCH_REF_ENTITY_MISMATCH', 'The staged reference targets a different entity than the update descriptor.');
+  if (entity !== undefined && stage.entity !== entity) return failure('BATCH_REF_ENTITY_MISMATCH', 'The staged reference targets a different entity than the operation expects.');
   const id = contentId(stage.ordinal);
-  return { ordinal: stage.ordinal, id, ref: `$${id}` };
+  return { ordinal: stage.ordinal, id, ref: `$${id}`, entity: stage.entity };
 }
