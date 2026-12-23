@@ -14,7 +14,7 @@ import { parseOptions, type Parsed } from './conditions.js';
 import { serializePayload } from './payload.js';
 import { executeWrite, guarded } from './execute.js';
 import { requireTable, requireVersionCondition } from './admission.js';
-import { createdId, createReceipt, deleteReceipt, expectStatus, updateReceipt, upsertReceipt } from './receipts.js';
+import { createIdOf, createdId, createReceipt, deleteReceipt, expectStatus, updateReceipt, upsertReceipt } from './receipts.js';
 import type { AlternateKeyAddress, EntityAddress } from './types.js';
 
 type Method = WriteRequest['method'];
@@ -55,17 +55,20 @@ function representation(prepared: Prepared, response: ReadResponse): Record<stri
   return mapRow((prepared.projection as NonNullable<Prepared['projection']>).codec, response.body, { status: response.status, ...(response.requestId === undefined ? {} : { requestId: response.requestId }) });
 }
 
+/** `create(input, { id })` names the record: validated before anything is sent, written into the POST body, and the response must answer with that identity. */
 export function create(context: WriteContext, descriptor: DescriptorView, input: unknown, options: unknown): Promise<unknown> {
   return guarded(context, async () => {
     const parsed = parseOptions('create', options);
-    const prepared = prepare(context, descriptor, 'POST', descriptor.header.entitySetName, parsed, serializePayload(descriptor, input, { operation: 'create' }));
+    const requested = createIdOf(descriptor, parsed.id);
+    const prepared = prepare(context, descriptor, 'POST', descriptor.header.entitySetName, parsed, serializePayload(descriptor, input, { operation: 'create', ...(requested === undefined ? {} : { primaryId: requested }) }));
     const response = await executeWrite(context, prepared.request);
     if (prepared.projection === undefined) {
       expectStatus(response, 'create');
-      return createReceipt(context.origin, descriptor, response);
+      return createReceipt(context.origin, descriptor, response, requested);
     }
     expectStatus(response, 'create-representation');
     const row = representation(prepared, response);
+    if (requested !== undefined && (typeof row.id !== 'string' || row.id.toLowerCase() !== requested)) throw mappingError('MUTATION_IDENTITY_INVALID', 'The representation describes a different record than the one requested.', response.status);
     // When the response also names the record it must be the one the body describes.
     if (response.headers['odata-entityid'] !== undefined && createdId(context.origin, descriptor, response) !== row.id) throw mappingError('MUTATION_IDENTITY_INVALID', 'The identity header and the representation disagree.', response.status);
     return row;

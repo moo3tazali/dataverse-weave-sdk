@@ -10,7 +10,7 @@ This page assumes a generated client (see [the generated client](generated-clien
 
 <!-- snippet: examples/writes/crud.ts#imports -->
 ```ts
-import { isDataverseError, money, type DataverseClient, type Guid } from 'dataverse-weave';
+import { getDuplicateKind, isDataverseError, money, type DataverseClient, type Guid } from 'dataverse-weave';
 import { Account, type Schema } from '../../dataverse.generated/index.js';
 ```
 
@@ -44,6 +44,35 @@ export async function createAndProject(client: DataverseClient<Schema>) {
 ```
 
 A return projection sends `Prefer: return=representation` together with a `$select` that always includes the primary key. You get exactly the fields you selected (plus `id` and `$meta`), not a receipt with a row attached and not a fabricated full record. Only scalar selection is available on a mutation; there is no expand. Choose the fields in the callback and the result type follows.
+
+### Choose the identifier yourself
+
+Dataverse assigns the identifier unless you pass one as the `id` option. Do that when you must know the identifier before the request leaves, for example to record it in your own system or to find the record again after a lost answer.
+
+<!-- snippet: examples/writes/crud.ts#create-with-id -->
+```ts
+export async function createWithKnownId(client: DataverseClient<Schema>, accountId: Guid<'account'>) {
+  // Generate the id once, for example guid<'account'>(crypto.randomUUID()), and store it before the first attempt.
+  const accounts = client.entity(Account);
+  try {
+    const receipt = await accounts.create({ newExternalref: 'SYN-004', name: 'Example Account' }, { id: accountId });
+    return { state: 'created' as const, id: receipt.id }; // the id you sent; anything else would have been an error
+  } catch (error) {
+    if (!isDataverseError(error)) throw error;
+    // Either no answer arrived, or a record with this id exists already. Both are settled by reading that one record.
+    if (error.details.outcome !== 'unknown' && getDuplicateKind(error) !== 'record') throw error;
+    const existing = await accounts.get(accountId, (q) => q.select('name', 'newExternalref'));
+    return existing === null ? { state: 'absent' as const } : { state: 'present' as const, row: existing };
+  }
+}
+```
+
+- `id` is an option, not a field, because the primary key is not writable. It takes a `Guid` of the same table; a malformed value fails with `ADDRESS_INVALID` and nothing is sent.
+- The receipt carries the identifier from the response, checked against yours. If they differ, the create fails with `MUTATION_IDENTITY_INVALID` and `outcome: 'succeeded'`: a record exists, but not under the identifier you asked for.
+- An identifier that is already taken is refused with 412, and nothing is written. [`getDuplicateKind`](errors.md#a-duplicate-or-a-stale-etag) tells it apart from other refusals.
+- Naming the identifier does not make a create replay by itself. It makes the result checkable: after an `unknown` outcome, one `get(id)` tells you whether the record is there. A record you find under that `id` is yours only if nothing else uses the same identifiers, so generate them randomly.
+
+The same option exists on `create` in a [batch](batch.md) and on the [email helper](activities-and-email.md). `createMany` has no per-row identifier; use an atomic batch with `create` for that.
 
 ## Update
 
@@ -138,7 +167,7 @@ Every write failure is a `DataverseError` whose `details.outcome` tells you what
 - `succeeded`: Dataverse accepted the write, but the SDK could not map the success response, for example a create without an identifier (`MISSING_ENTITY_ID`). The row exists.
 - `unknown`: the request may have reached Dataverse and the answer was lost (a network failure, a timeout, a 408 timeout answer, or a 502 or 504 from a gateway). The write may or may not have happened.
 
-`unknown` is not "catch and retry". Retrying an unknown create can produce a duplicate. Look first, using something you control such as an alternate key, and decide afterwards.
+`unknown` is not "catch and retry". Retrying an unknown create can produce a duplicate. Look first, using something you control such as an alternate key or an [identifier you chose](#choose-the-identifier-yourself), and decide afterwards.
 
 <!-- snippet: examples/writes/crud.ts#failure-outcomes -->
 ```ts
@@ -166,7 +195,7 @@ export async function createWithRecovery(client: DataverseClient<Schema>) {
 }
 ```
 
-The recovery path works because the create carries a business key (`new_externalref`) that the account also exposes as an alternate key, so the code can find out whether the row exists. Without such a key, a lost create needs a business-level check or a person. See [errors](errors.md) for the full error model and [alternate keys](alternate-keys.md).
+The recovery path works because the create carries a business key (`new_externalref`) that the account also exposes as an alternate key, so the code can find out whether the row exists. Without such a key or an identifier you chose, a lost create needs a business-level check or a person. See [errors](errors.md) for the full error model and [alternate keys](alternate-keys.md).
 
 ## Platform references
 

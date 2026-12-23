@@ -1,9 +1,9 @@
 /** Kept in sync with package.json by test/version.test.ts. */
-export const GENERATOR_VERSION = '0.1.0-beta.4';
+export const GENERATOR_VERSION = '0.1.0-beta.5';
 /** Descriptor ABI emitted into schema.ts and negotiated by createSchema. */
 export const SCHEMA_ABI_VERSION = 1;
 /** Oldest runtime release that implements schema ABI 1. */
-export const MINIMUM_RUNTIME_VERSION = '0.1.0-beta.4';
+export const MINIMUM_RUNTIME_VERSION = '0.1.0-beta.5';
 export const RUNTIME_PACKAGE = 'dataverse-weave';
 /** 4: attribute SchemaName and IsCustomAttribute (generated property keys) and the primary id's SchemaName. 3: naming section and entity SchemaName (publisher prefix policy). 2: table profile, numeric bounds, status-to-state pairs, image capability and email facet. A version-1 snapshot is refused (regenerate from live metadata). */
 export const IR_VERSION = 4;

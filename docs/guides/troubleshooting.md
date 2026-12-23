@@ -241,9 +241,9 @@ Fix: round with your own rule and write again, or use the correct helper. See [e
 
 ### `PRECONDITION_FAILED`
 
-Cause: the row changed since you read it, so the `If-Match` check failed (HTTP 412, kind `concurrency`). Nothing was written.
+Cause: Dataverse answered 412 (kind `concurrency`) and nothing was written. On an update or delete with `ifMatch`, the row changed since you read it. On a create or a create-only upsert, a record with the same id or alternate key exists. `getDuplicateKind(error)` returns `'record'`, `'alternate-key'`, or `undefined` for a stale ETag.
 
-Fix: read again, decide how to merge, and try with the new ETag. See [concurrency and ETags](concurrency-etags.md).
+Fix: for a stale ETag, read again, decide how to merge, and try with the new ETag; see [concurrency and ETags](concurrency-etags.md). For a duplicate, read the existing record and decide whether it is the one you meant; see [errors](errors.md#a-duplicate-or-a-stale-etag).
 
 ### `DUPLICATE_DETECTED`
 

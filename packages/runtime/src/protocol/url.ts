@@ -27,15 +27,6 @@ export function webApiUrl(origin: string, apiVersion: string, path: string, quer
   return url;
 }
 
-/**
- * Web API URL for a caller-supplied raw path. On top of {@link webApiUrl} it rejects an absolute-URL-looking path (`https://other.test/x`) and empty path
- * segments (`a//b`, a trailing slash): neither can change the origin, but both are ambiguous to proxies and servers and are never a valid Web API path.
- */
-export function rawWebApiUrl(origin: string, apiVersion: string, path: string, query?: URLSearchParams | string): URL {
-  if (typeof path === 'string' && (/^[a-z][a-z\d+.-]*:/i.test(path.split('/')[0] ?? '') && path.includes('//') || path.split('/').some((part) => part === ''))) throw invalidRequestUrl();
-  return webApiUrl(origin, apiVersion, path, query);
-}
-
 /** Callers pass either URLSearchParams (raw escape hatch) or an SDK-built, already percent-encoded query string. */
 function encodedQuery(query: URLSearchParams | string): string {
   if (typeof query !== 'string') return query.toString();
@@ -72,6 +63,6 @@ export function validateFinalUrl(expectedOrigin: string, finalUrl: string): void
   if (actual.origin !== expectedOrigin || actual.username || actual.password || actual.hash) throw invalidRequestUrl();
 }
 
-function invalidRequestUrl(): DataverseError {
+export function invalidRequestUrl(): DataverseError {
   return new DataverseError('Request URL is invalid or outside the configured organization.', { kind: 'configuration', code: 'CONFIG_INVALID_URL', outcome: 'not-submitted' });
 }

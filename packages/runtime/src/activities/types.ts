@@ -82,6 +82,11 @@ export interface EmailInput<Schema = unknown> {
    * (`ACTIVITY_REGARDING_INELIGIBLE` otherwise, `ACTIVITY_REGARDING_UNKNOWN` for a table the schema does not register); the editor lists exactly those tables. It binds through the navigation the metadata names for it.
    */
   readonly regarding?: EmailRegarding<Schema>;
+  /**
+   * Importance of the draft, sent as the email's `prioritycode`: `low` (0), `normal` (1) or `high` (2). Omitted, the draft carries no priority and Dataverse applies its default.
+   * Any other value is `ACTIVITY_INPUT_INVALID` before anything is sent. A template send takes no priority.
+   */
+  readonly priority?: 'low' | 'normal' | 'high';
 }
 
 /** A file to attach to a draft email. The content is buffered in memory and sent base64-encoded in one request. */
@@ -195,7 +200,7 @@ export interface EmailHandle {
 }
 
 /** The unsaved email of a template send: parties are required, subject and body may come from the template. */
-export type EmailTemplateTarget<Schema = unknown> = Omit<EmailInput<Schema>, 'subject' | 'body' | 'regarding'> & Partial<Pick<EmailInput<Schema>, 'subject' | 'body'>>;
+export type EmailTemplateTarget<Schema = unknown> = Omit<EmailInput<Schema>, 'subject' | 'body' | 'regarding' | 'priority'> & Partial<Pick<EmailInput<Schema>, 'subject' | 'body'>>;
 
 /**
  * Input of a template send: the template, the record it renders against and the unsaved email that carries the parties. Dataverse decides whether a template fits the record;
@@ -221,11 +226,11 @@ export interface SendFromTemplateInput<Schema = unknown> {
 export interface EmailModule<Schema = unknown> {
   /**
    * Persists a draft email and its parties in one request (a deep insert) and returns a handle for attaching and sending. It does not send anything. Errors carry `details.operation` of `email.create`.
-   * @param input - Subject, body, party lists and optional regarding.
-   * @param options - `signal`, `timeoutMs` and `maxResponseBytes`.
+   * @param input - Subject, body, party lists, optional regarding and optional priority.
+   * @param options - `signal`, `timeoutMs` and `maxResponseBytes`; `id` names the draft's identifier (a GUID, lower-cased before sending). The response must identify that draft.
    * @returns A handle with the draft's `id` and `recordRef`.
    * @throws `DataverseError` with feature `activity` and `outcome: 'not-submitted'`: `ACTIVITY_INPUT_INVALID`, `ACTIVITY_PARTY_INVALID`, `ACTIVITY_PARTY_TARGET_UNSUPPORTED`, `ACTIVITY_PARTY_DUPLICATE`, `ACTIVITY_REFERENCE_INVALID`,
-   * `ACTIVITY_REGARDING_UNKNOWN`, `ACTIVITY_REGARDING_INELIGIBLE` or `ACTIVITY_OPTION_INVALID`, or a `configuration` error `SCHEMA_FACT_MISSING` when the schema has no email facet; a `mapping` error with `outcome: 'succeeded'` (the draft exists) when the response has no usable identifier.
+   * `ACTIVITY_REGARDING_UNKNOWN`, `ACTIVITY_REGARDING_INELIGIBLE`, `ACTIVITY_OPTION_INVALID`, or `ADDRESS_INVALID` for a malformed `id`, or a `configuration` error `SCHEMA_FACT_MISSING` when the schema has no email facet; a `mapping` error with `outcome: 'succeeded'` (the draft exists) when the response has no usable identifier, or `MUTATION_IDENTITY_INVALID` when it names another record than `id`.
    * @example
    * ```ts
    * const draft = await client.activities.email.create({
@@ -236,7 +241,7 @@ export interface EmailModule<Schema = unknown> {
    * });
    * ```
    */
-  create(input: EmailInput<Schema>, options?: EmailExecutionOptions): Promise<EmailHandle>;
+  create(input: EmailInput<Schema>, options?: EmailExecutionOptions & { readonly id?: Guid<'email'> }): Promise<EmailHandle>;
   /**
    * A handle over a draft that already exists, so attaching and sending stay independent operations (for example after `draftEvidence` reported a known draft). No request is made and the draft is not checked: the first `attach` or `send` does.
    * @param draft - A reference to the email, `{ entity: 'email', id }` (`ACTIVITY_REFERENCE_INVALID` otherwise).

@@ -401,6 +401,9 @@ export interface DuplicateDetectionOptions {
 }
 
 // @public
+export type DuplicateKind = 'record' | 'alternate-key';
+
+// @public
 export interface DynamicSearchDocument {
     readonly entity?: string;
     readonly values: Readonly<Record<string, unknown>>;
@@ -460,6 +463,7 @@ export interface EmailInput<Schema = unknown> {
     readonly body: string;
     readonly cc?: PartyList<EmailRoleTarget<Schema, 'cc'>>;
     readonly from: readonly [EmailSender<Schema>];
+    readonly priority?: 'low' | 'normal' | 'high';
     readonly regarding?: EmailRegarding<Schema>;
     readonly subject: string;
     readonly to: PartyList<EmailRoleTarget<Schema, 'to'>>;
@@ -467,7 +471,9 @@ export interface EmailInput<Schema = unknown> {
 
 // @public
 export interface EmailModule<Schema = unknown> {
-    create(input: EmailInput<Schema>, options?: EmailExecutionOptions): Promise<EmailHandle>;
+    create(input: EmailInput<Schema>, options?: EmailExecutionOptions & {
+        readonly id?: Guid<'email'>;
+    }): Promise<EmailHandle>;
     draft(draft: EntityRef<'email'>): Promise<EmailHandle>;
     draftEvidence(error: unknown): Promise<EmailDraftEvidence | undefined>;
     sendFromTemplate(input: SendFromTemplateInput<Schema>, options?: EmailExecutionOptions): Promise<SendEmailReceipt>;
@@ -497,7 +503,7 @@ export type EmailSender<Schema = unknown> = EntityRef<EmailRoleTarget<Schema, 'f
 export type EmailSenderTarget = 'queue' | 'systemuser';
 
 // @public
-export type EmailTemplateTarget<Schema = unknown> = Omit<EmailInput<Schema>, 'subject' | 'body' | 'regarding'> & Partial<Pick<EmailInput<Schema>, 'subject' | 'body'>>;
+export type EmailTemplateTarget<Schema = unknown> = Omit<EmailInput<Schema>, 'subject' | 'body' | 'regarding' | 'priority'> & Partial<Pick<EmailInput<Schema>, 'subject' | 'body'>>;
 
 // @public
 export type EntityAddress<Entity extends string> = Guid<Entity> | AlternateKeyAddress<Entity>;
@@ -600,6 +606,7 @@ export interface ExpandedCollection<Item> {
     readonly items: readonly Item[];
     // Warning: (ae-forgotten-export) The symbol "ExpandedPaging" needs to be exported by the entry point index.d.ts
     readonly paging: ExpandedPaging<Item>;
+    readAll(options?: IterateOptions): Promise<readonly Item[]>;
 }
 
 // @public
@@ -700,6 +707,9 @@ export interface FilterBuilder<Schema, Descriptor> {
     or(...predicates: readonly [Predicate<NameOf<Descriptor>>, ...Predicate<NameOf<Descriptor>>[]]): Predicate<NameOf<Descriptor>>;
     startsWith<Key extends TextFilterKey<Descriptor>>(field: Selecting<Key>, text: Operand<string>): Predicate<NameOf<Descriptor>>;
 }
+
+// @public
+export function getDuplicateKind(error: unknown): DuplicateKind | undefined;
 
 // @public
 export function getServerErrorDetails(error: unknown): ServerErrorDetails | undefined;

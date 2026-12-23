@@ -21,6 +21,8 @@ export interface Parsed {
   readonly headers: Readonly<Record<string, string>>;
   readonly projection?: unknown;
   readonly mode: UpsertMode;
+  /** Caller-assigned record identifier of a create, as supplied; the create engine validates it against the descriptor before sending. Absent unless given. */
+  readonly id?: unknown;
 }
 
 const feature: ErrorFeature = 'odata';
@@ -36,12 +38,12 @@ export function etagValue(value: unknown, name: string): string {
 
 /**
  * `keyed` marks an alternate-key address (update only). Accepted keys per operation:
- *   create: duplicateDetection, return        update (Guid): ifMatch, duplicateDetection, return    update (key): ifMatch, return
+ *   create: duplicateDetection, return, id    update (Guid): ifMatch, duplicateDetection, return    update (key): ifMatch, return
  *   delete: ifMatch                           upsert: mode                relationship: (none)
- * plus replay and the shared execution options everywhere.
+ * plus replay and the shared execution options everywhere. `id` is refused by every other operation through the same key check.
  */
 export function parseOptions(operation: Operation, raw: unknown, keyed = false): Parsed {
-  const extra = ['replay', ...(operation === 'create' ? ['duplicateDetection', 'return'] : operation === 'update' ? ['ifMatch', 'return', ...(keyed ? [] : ['duplicateDetection'])] : operation === 'delete' ? ['ifMatch'] : operation === 'upsert' ? ['mode'] : [])];
+  const extra = ['replay', ...(operation === 'create' ? ['duplicateDetection', 'return', 'id'] : operation === 'update' ? ['ifMatch', 'return', ...(keyed ? [] : ['duplicateDetection'])] : operation === 'delete' ? ['ifMatch'] : operation === 'upsert' ? ['mode'] : [])];
   // `duplicateDetection` is a named, specific rejection wherever it is unsupported, instead of a generic unknown-option failure.
   const supplied = typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
   if (supplied.duplicateDetection !== undefined && !extra.includes('duplicateDetection')) throw configuration('DUPLICATE_DETECTION_UNSUPPORTED', 'duplicateDetection is supported only on create and on update by identifier.', 'duplicateDetection');
@@ -74,6 +76,7 @@ export function parseOptions(operation: Operation, raw: unknown, keyed = false):
     ...(ifMatch === undefined ? {} : { ifMatch }),
     headers: Object.freeze(headers),
     ...(options.return === undefined ? {} : { projection: options.return }),
+    ...(operation === 'create' && options.id !== undefined ? { id: options.id } : {}),
     mode,
   });
 }

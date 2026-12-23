@@ -1,3 +1,4 @@
+import { DataverseError, type ErrorOutcome } from '../index.js';
 import { deliverDiagnostic, type SafeDiagnosticEvent } from '../internal/diagnostics.js';
 import { DEFAULT_RETRY_POLICY, type InternalRetryPolicy, type RetryObservation } from './policy.js';
 
@@ -25,6 +26,27 @@ export function nextSafeReadDelay(
   if (delay > remaining) return undefined;
   reportRetry(observation, delay, diagnostics);
   return delay;
+}
+
+/** The delay before the next attempt after `error`, or `undefined` when the request must not be repeated. The caller has already decided that a write may be. */
+export function delayAfterFailure({ details }: DataverseError, intent: 'read' | 'write', attempt: number, startedAt: number, policy: InternalRetryPolicy, diagnostics: ((event: SafeDiagnosticEvent) => void) | undefined): number | undefined {
+  return nextSafeReadDelay({
+    intent, classification: intent === 'read' ? 'ordinary-read' : 'asserted-write', attempt, elapsedMs: performance.now() - startedAt,
+    ...(details.status === undefined ? {} : { status: details.status }),
+    ...(details.kind === 'transport' && details.code === 'TRANSPORT_FAILURE' ? { transportFailure: true } : {}),
+    ...(details.retryAfterMs === undefined ? {} : { retryAfterMs: details.retryAfterMs }),
+  }, policy, Math.random, diagnostics);
+}
+
+/** Waits between two attempts. An abort during the wait rejects with `outcome`, what the attempts so far prove. */
+export function pause(delayMs: number, signal: AbortSignal | undefined, outcome: ErrorOutcome): Promise<void> {
+  const aborted = () => new DataverseError('Request was aborted.', { kind: 'cancelled', code: 'REQUEST_ABORTED', outcome });
+  if (signal?.aborted) return Promise.reject(aborted());
+  return new Promise((resolve, reject) => {
+    const onAbort = () => { clearTimeout(timer); reject(aborted()); };
+    const timer = setTimeout(() => { signal?.removeEventListener('abort', onAbort); resolve(); }, delayMs);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 function reportRetry(observation: RetryObservation, delayMs: number, diagnostics?: (event: SafeDiagnosticEvent) => void): void {

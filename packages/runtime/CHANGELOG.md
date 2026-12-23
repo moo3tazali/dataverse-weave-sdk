@@ -3,10 +3,25 @@
 All notable changes are recorded here by [Changesets](https://github.com/changesets/changesets) when a version is prepared. Entries group additions, fixes,
 deprecations, breaking changes and migration actions. The versioning and deprecation policy is in `docs/project/versioning-and-deprecation.md` of the source repository.
 
-## 0.1.0-beta.4
+## 0.1.0-beta.5
 
 Public Beta maintenance release under the npm dist-tag `next`. Pre-1.0 releases may make breaking changes in a minor version and
 will carry explicit migration notes.
+
+### Changes since `0.1.0-beta.4`
+
+- Added caller-assigned identifiers: `create(input, { id })` on entity handles, `tx.create` and `plan.create` in batches, and `client.activities.email.create(input, { id })`. The value is validated before sending (`ADDRESS_INVALID`) and the response must name the same record (`MUTATION_IDENTITY_INVALID`, outcome `succeeded`). Creates are still never replayed unless you opt in.
+- Added `getDuplicateKind(error)` and the type `DuplicateKind`. It tells a duplicate primary id (`'record'`) and a duplicate alternate key (`'alternate-key'`) from a stale ETag, for thrown errors and for the `error` of a batch operation. Existing kinds and codes are unchanged.
+- Added `readAll(options?)` on expanded collections. It reads every related record with a fresh query, returns no row twice, and rejects instead of returning a part of the set. **Breaking (types only)** for code that builds an `ExpandedCollection` itself, such as a test double: add a `readAll` method.
+- Fixed the paging of an expanded collection whose link carries a skip token without a nested expansion or a page size. It was reported as `'source'`, although following it returns only the remaining rows, so replacing `items` with them lost the first ones. It is now `'continuation'`. Code that handles both kinds needs no change. Following the link of a single record's expansion now also asks for formatted values and lookup types, as the first request did.
+- Added `in` and `notIn` inside `any` and `all`, sent as the equivalent comparisons. They used to fail with `FILTER_LAMBDA_UNSUPPORTED`. Every value counts toward the 500 conditions of a query.
+- Added `priority` (`'low'`, `'normal'` or `'high'`) to the email creation input. Without it the request is unchanged.
+- Made reads faster. Response JSON is now checked and parsed in one pass instead of four, with the same limits, refusals and exact numbers. A page of 5,000 rows took about a quarter of the time in our measurement.
+- Creating a client no longer inspects a schema again that `createSchema` already sealed. For a schema of 500 tables this saved about 17 ms per client in our measurement.
+- `in`, `notIn` and the Dataverse query functions that take a list refuse an array with holes (`FILTER_NULL_VALUE` or `FILTER_FUNCTION_VALUE_INVALID`) instead of sending an incomplete filter.
+- Reduced the size of the root entry with the single-pass parser and by loading retry timing and raw URL handling only when they are used.
+
+### Changes in earlier prereleases
 
 - Fixed negated Dataverse query functions: `f.not(...)` around `In`, `Between`, `Under`, `ContainValues`, `EqualUserId` or `EqualBusinessId` (and their negative forms) is now sent as the native counterpart instead of `not(Microsoft.Dynamics.CRM...)`, which Dataverse rejects. Functions without a counterpart fail with `FILTER_NEGATION_UNSUPPORTED` before a token is requested or a request is sent. Standard OData negation is unchanged.
 - Added staged relationship endpoints inside `atomic` and `plan.changeset`: `tx.associate` accepts `tx.ref(created)` as the parent, the target or both, and `tx.disassociate` accepts it as the parent. A staged `disassociate` target is rejected at compile time and with `BATCH_REF_UNSUPPORTED`, because Microsoft and OData document no wire format for it.

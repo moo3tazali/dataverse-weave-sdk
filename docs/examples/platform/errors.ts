@@ -1,5 +1,5 @@
 // #region imports
-import { getServerErrorDetails, getTransportErrorCause, isDataverseError, requireEtag, type ErrorKind, type Guid } from 'dataverse-weave';
+import { getDuplicateKind, getServerErrorDetails, getTransportErrorCause, isDataverseError, requireEtag, type ErrorKind, type Guid } from 'dataverse-weave';
 import { createBatch, getBatchReport } from 'dataverse-weave/batch';
 import { Account, createClient } from '../../dataverse.generated/index.js';
 type Client = ReturnType<typeof createClient>;
@@ -64,6 +64,20 @@ export async function renameAccount(client: Client, id: Guid<'account'>, name: s
   }
 }
 // #endregion update-conflict
+
+// #region duplicate-kind
+export async function createAccountOnce(client: Client, accountId: Guid<'account'>, reference: string): Promise<'created' | 'id-taken' | 'reference-taken'> {
+  try {
+    await client.entity(Account).create({ newExternalref: reference, name: 'Example Account' }, { id: accountId });
+    return 'created';
+  } catch (error) {
+    const duplicate = getDuplicateKind(error); // undefined for a stale ETag and for every other error
+    // Only an authoritative refusal: with an unknown outcome, an earlier attempt of this same call may have created the record.
+    if (duplicate === undefined || !isDataverseError(error) || error.details.outcome !== 'failed') throw error;
+    return duplicate === 'record' ? 'id-taken' : 'reference-taken';
+  }
+}
+// #endregion duplicate-kind
 
 // #region unknown-outcome
 export async function createOnce(client: Client, reference: string): Promise<'created' | 'created-by-an-earlier-attempt' | 'not-created'> {

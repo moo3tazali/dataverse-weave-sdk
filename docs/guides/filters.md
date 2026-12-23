@@ -67,6 +67,31 @@ export async function relatedConditions(client: DataverseClient<Schema>) {
 }
 ```
 
+### Lists inside `any` and `all`
+
+`in` and `notIn` work inside a collection condition too. Dataverse documents its `In` and `NotIn` functions only outside `any` and `all`, and rejects the OData `in` operator there, so the SDK writes the list as the comparisons it stands for: `in` becomes `eq ... or eq ...`, and `notIn` becomes `ne ... and ne ...`.
+
+<!-- snippet: examples/reads/filters.ts#where-collection-membership -->
+```ts
+export async function accountsByContactAddress(client: DataverseClient<Schema>) {
+  return client.entity(Account).query((q) =>
+    q.select('name').where((f) =>
+      f.or(
+        f.any('contact_customer_accounts', (c) => c.in('emailaddress1', ['a@example.test', 'b@example.test'])),
+        f.any('contact_customer_accounts', (c) =>
+          // notIn also matches a contact without an address, so exclude those explicitly.
+          c.and(c.isNotNull('emailaddress1'), c.notIn('emailaddress1', ['c@example.test', 'd@example.test']))),
+      )));
+}
+```
+
+- An empty list does not compile, and plain JavaScript gets `FILTER_LIST_EMPTY`. It never turns into "match everything" or "match nothing".
+- Each value counts as one condition of the 500 a query may hold, and it lengthens the URL. Outside `any` and `all` a list still counts as one.
+- `notIn`, `ne` and `not(...)` also match a row whose column has no value, inside `any` as at the top level. Add `isNotNull` when you want only rows with a value.
+- `f.any(relationship, notIn)` means "at least one related record is not in the list". For "no related record is in the list", use `f.not(f.any(relationship, (c) => c.in(...)))`.
+- `all` did not match a parent without related records when it was checked against a live environment, unlike the usual mathematical reading. When such parents should match, ask instead that no related record breaks the condition: `f.not(f.any(relationship, (c) => c.not(...)))`.
+- `between` and the other Dataverse functions stay unavailable inside `any` and `all` (`FILTER_LAMBDA_UNSUPPORTED`). Write a range as `ge` and `le`.
+
 ## Dataverse query functions
 
 Dataverse defines functions such as `LastXDays` and `ContainValues` that have no ordinary operator form. They are exposed through `f.dataverse(...)`, using the `DataverseQueryFunctions` catalog from `dataverse-weave/query`. The function name, the field and the value are checked together, so a function that needs a number will not accept text.
@@ -134,7 +159,7 @@ export function rejectedByTheCompiler(client: DataverseClient<Schema>) {
 }
 ```
 
-A query may submit at most 500 conditions, counted on the final filter of the whole query (the root filter plus every expansion's filter, at any depth): each comparison, null test, string function and Dataverse function is one condition, `and`, `or` and `not` add none, an `in` list is one, and a `any`/`all` collection test counts itself and its child conditions. The 501st fails with `FILTER_TOO_MANY_CONDITIONS` before any token is requested. Predicates you built and then discarded do not count, though a builder that creates more than 1,000 predicates in total fails with `FILTER_TOO_COMPLEX`.
+A query may submit at most 500 conditions, counted on the final filter of the whole query (the root filter plus every expansion's filter, at any depth): each comparison, null test, string function and Dataverse function is one condition, `and`, `or` and `not` add none, an `in` list is one (inside `any` and `all`, one per value), and a `any`/`all` collection test counts itself and its child conditions. The 501st fails with `FILTER_TOO_MANY_CONDITIONS` before any token is requested. Predicates you built and then discarded do not count, though a builder that creates more than 1,000 predicates in total fails with `FILTER_TOO_COMPLEX`.
 
 ## Failure and recovery
 

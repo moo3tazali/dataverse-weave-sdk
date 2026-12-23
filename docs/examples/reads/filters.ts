@@ -38,6 +38,19 @@ export async function relatedConditions(client: DataverseClient<Schema>) {
 }
 // #endregion where-columns-and-collections
 
+// #region where-collection-membership
+export async function accountsByContactAddress(client: DataverseClient<Schema>) {
+  return client.entity(Account).query((q) =>
+    q.select('name').where((f) =>
+      f.or(
+        f.any('contact_customer_accounts', (c) => c.in('emailaddress1', ['a@example.test', 'b@example.test'])),
+        f.any('contact_customer_accounts', (c) =>
+          // notIn also matches a contact without an address, so exclude those explicitly.
+          c.and(c.isNotNull('emailaddress1'), c.notIn('emailaddress1', ['c@example.test', 'd@example.test']))),
+      )));
+}
+// #endregion where-collection-membership
+
 // #region where-dataverse-functions
 import { DataverseQueryFunctions } from 'dataverse-weave/query';
 export async function recentlyCreated(client: DataverseClient<Schema>) {

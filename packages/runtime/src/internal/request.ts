@@ -206,7 +206,8 @@ async function dispatchRawRequest(context: SendRequest, token: string | null, li
 }
 
 function enforceResponseLimit(maxBytes: number, response: HttpResponse): void {
-  if (new TextEncoder().encode(response.bodyText).byteLength > maxBytes) {
+  // A UTF-16 unit is at most three UTF-8 bytes, so a body that is safely below the limit is not encoded a second time.
+  if (response.bodyText.length * 3 > maxBytes && new TextEncoder().encode(response.bodyText).byteLength > maxBytes) {
     const completed = response.status >= 200 && response.status < 300;
     throw new DataverseError('Response exceeded the configured size limit.', { kind: 'transport', code: 'RESPONSE_LIMIT_EXCEEDED', outcome: completed ? 'succeeded' : 'failed', status: response.status });
   }

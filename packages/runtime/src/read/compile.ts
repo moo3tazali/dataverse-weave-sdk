@@ -1,16 +1,19 @@
 import { queryError } from './errors.js';
 import { countConditions, MAX_CONDITIONS, serializeNode } from './filter.js';
 import { lookupWireName } from './literal.js';
+import { ANNOTATION } from './mapping.js';
 import type { ChildPlan, ExpandPlan, QueryPlan } from './plan.js';
 import type { DescriptorView, FieldView } from './descriptor.js';
 
-export interface SelectedField { readonly key: string; readonly wire: string; readonly field: FieldView }
+/** `display` is the wire name of the field's formatted value, built once here because mapping reads it for every cell. */
+export interface SelectedField { readonly key: string; readonly wire: string; readonly display: string; readonly field: FieldView }
 export interface RowCodec {
   readonly entity: DescriptorView;
   readonly selected: readonly SelectedField[];
   readonly expansions: readonly ExpansionCodec[];
 }
-export interface ExpansionCodec { readonly as: string; readonly navigation: string; readonly collection: boolean; readonly codec: RowCodec }
+/** `plan` is the child query the expansion was built from: `readAll` re-runs it as a standalone query of the related collection. */
+export interface ExpansionCodec { readonly as: string; readonly navigation: string; readonly collection: boolean; readonly codec: RowCodec; readonly plan: ChildPlan }
 
 export interface Annotations { readonly formatted: boolean; readonly lookups: boolean; readonly count: boolean }
 export interface CompiledQuery {
@@ -26,7 +29,8 @@ export function wireNameOf(field: FieldView): string { return field.kind === 'lo
 function selectedFields(plan: ChildPlan): SelectedField[] {
   return plan.select.keys.map((key) => {
     const field = plan.entity.fields[key] as FieldView;
-    return { key, wire: wireNameOf(field), field };
+    const wire = wireNameOf(field);
+    return { key, wire, display: wire + ANNOTATION.formatted, field };
   });
 }
 
@@ -34,7 +38,7 @@ export function buildCodec(plan: ChildPlan): RowCodec {
   return {
     entity: plan.entity,
     selected: selectedFields(plan),
-    expansions: plan.expand.map((item) => ({ as: item.as, navigation: item.navigation, collection: item.relationship.kind !== 'many-to-one', codec: buildCodec(item.plan) })),
+    expansions: plan.expand.map((item) => ({ as: item.as, navigation: item.navigation, collection: item.relationship.kind !== 'many-to-one', codec: buildCodec(item.plan), plan: item.plan })),
   };
 }
 

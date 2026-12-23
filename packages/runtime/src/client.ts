@@ -6,12 +6,12 @@ import {
   type HttpTransport,
   type ReadRetryPolicy,
   type SafeErrorDetails,
-  type TransportFailure,
   type TokenInvalidationContext,
   isDataverseError,
 } from './index.js';
+import { isTransportFailure } from './index.js';
 import { fetchTransport, sessionFetchTransport, type HttpRequest, type HttpResponse } from './transport.js';
-import { organizationOrigin, searchServiceUrl, validateFinalUrl, webApiUrl } from './protocol/url.js';
+import { organizationOrigin, searchServiceUrl, webApiUrl } from './protocol/url.js';
 import { callerHeaders, validateCaller } from './protocol/caller.js';
 import { userHeaders } from './protocol/headers.js';
 import { parseExactJson } from './internal/exact-json.js';
@@ -37,7 +37,6 @@ import { createEntityHandle } from './read/entity.js';
 import type { Capability, CapabilityMethods } from './capability.js';
 import type { ReadContext } from './internal/read-context.js';
 import { validateExecutionOptions } from './read/execution.js';
-import { isTransportFailure } from './index.js';
 import { abortedError, configurationError, diagnosticCorrelation, isAcquisitionFailure, runRequest, type AttemptOptions, type ClientState } from './internal/request.js';
 
 /**
@@ -303,7 +302,7 @@ function createReadContext(state: ClientState): WriteContext {
     sendBinary: async (request: BinaryRequest): Promise<BinaryDownloadResponse> => (await loadEngine(() => import('./files/dispatch.js'))).sendBinary(state, request),
     retryPolicy: state.retryPolicy,
     diagnostics: state.diagnostics,
-    reportValidation: (error: DataverseError) => deliverDiagnostic(state.diagnostics, { type: 'validation', errorKind: error.details.kind, errorCode: error.details.code }),
+    reportValidation: (error: DataverseError) => reportRefusal(state, error),
   });
 }
 
@@ -315,39 +314,48 @@ function bindRawRequest(state: ClientState): RawModule['request'] {
 }
 
 
+/** Emits the safe `validation` diagnostic of a call refused before dispatch. */
+const reportRefusal = (state: ClientState, { details }: DataverseError): void => deliverDiagnostic(state.diagnostics, { type: 'validation', errorKind: details.kind, errorCode: details.code });
 
-async function executeRead(state: ClientState, request: ReadRequest): Promise<ReadResponse> {
-  let options: ReturnType<typeof validateExecutionOptions>;
-  try { options = validateExecutionOptions(request.options); }
+function admittedOptions(state: ClientState, raw: unknown): ReturnType<typeof validateExecutionOptions> {
+  try { return validateExecutionOptions(raw); }
   catch (error) {
-    if (isDataverseError(error)) deliverDiagnostic(state.diagnostics, { type: 'validation', errorKind: error.details.kind, errorCode: error.details.code });
+    if (isDataverseError(error)) reportRefusal(state, error);
     throw error;
   }
+}
+
+/** The client state with the limits of one call. */
+const limitedBy = (state: ClientState, options: ReturnType<typeof validateExecutionOptions>): ClientState =>
+  Object.freeze({ ...state, timeoutMs: options.timeoutMs ?? state.timeoutMs, maxResponseBytes: options.maxResponseBytes ?? state.maxResponseBytes });
+
+function readResponse(raw: RawResponse): ReadResponse {
+  const requestId = diagnosticCorrelation(raw.headers.req_id, 'requestId').requestId ?? diagnosticCorrelation(raw.headers['x-ms-service-request-id'], 'serviceRequestId').serviceRequestId;
+  return Object.freeze({ status: raw.status, headers: raw.headers, body: raw.body, ...(requestId === undefined ? {} : { requestId }) });
+}
+
+async function executeRead(state: ClientState, request: ReadRequest): Promise<ReadResponse> {
+  const options = admittedOptions(state, request.options);
   if (request.profile === 'search' && state.caller) {
     const error = new DataverseError('Caller context is unsupported for Dataverse Search.', { kind: 'configuration', feature: 'search', code: 'CALLER_CONTEXT_UNSUPPORTED', outcome: 'not-submitted' });
-    deliverDiagnostic(state.diagnostics, { type: 'validation', errorKind: error.details.kind, errorCode: error.details.code });
+    reportRefusal(state, error);
     throw error;
   }
   if (options.signal?.aborted) throw abortedError();
-  const effective: ClientState = Object.freeze({ ...state, timeoutMs: options.timeoutMs ?? state.timeoutMs, maxResponseBytes: options.maxResponseBytes ?? state.maxResponseBytes });
+  const effective = limitedBy(state, options);
   const policy = options.retry === 'never' ? Object.freeze({ ...state.retryPolicy, maxAttempts: 1 }) : state.retryPolicy;
   const input: RawRequest = { method: request.method, path: '', ...(request.body === undefined ? {} : { body: request.body }), ...(options.signal ? { signal: options.signal } : {}) };
   const startedAt = performance.now();
   for (let attempt = 1; ; attempt += 1) {
     try {
       const attempt: AttemptOptions = { intent: 'read', profile: request.profile, feature: request.feature, ...(request.passStatuses ? { passStatuses: request.passStatuses } : {}) };
-      const raw = request.url.href.length > state.maxUrlChars ? await longRead(effective, request, input, attempt) : await runRequest(effective, input, request.url, request.headers ?? {}, attempt);
-      const requestId = diagnosticCorrelation(raw.headers.req_id, 'requestId').requestId ?? diagnosticCorrelation(raw.headers['x-ms-service-request-id'], 'serviceRequestId').serviceRequestId;
-      return Object.freeze({ status: raw.status, headers: raw.headers, body: raw.body, ...(requestId === undefined ? {} : { requestId }) });
+      return readResponse(await (request.url.href.length > state.maxUrlChars ? longRead(effective, request, input, attempt) : runRequest(effective, input, request.url, request.headers ?? {}, attempt)));
     } catch (error) {
-      const delay = isDataverseError(error) && !isAcquisitionFailure(error) ? (await loadEngine(() => import('./retry/delay.js'))).nextSafeReadDelay({
-        intent: 'read', classification: 'ordinary-read', attempt, elapsedMs: performance.now() - startedAt,
-        ...(error.details.status === undefined ? {} : { status: error.details.status }),
-        ...(error.details.kind === 'transport' && error.details.code === 'TRANSPORT_FAILURE' ? { transportFailure: true } : {}),
-        ...(error.details.retryAfterMs === undefined ? {} : { retryAfterMs: error.details.retryAfterMs }),
-      }, policy, Math.random, state.diagnostics) : undefined;
+      if (!isDataverseError(error) || isAcquisitionFailure(error)) throw error;
+      const { delayAfterFailure, pause } = await loadEngine(() => import('./retry/delay.js'));
+      const delay = delayAfterFailure(error, 'read', attempt, startedAt, policy, state.diagnostics);
       if (delay === undefined) throw error;
-      await pause(delay, options.signal);
+      await pause(delay, options.signal, 'not-submitted');
     }
   }
 }
@@ -358,25 +366,10 @@ async function longRead(state: ClientState, request: ReadRequest, input: RawRequ
   return (await loadEngine(() => import('./internal/long-read.js'))).runLongRead(state, state.longQuery, request, input, attempt);
 }
 
-function pause(delayMs: number, signal: AbortSignal | undefined): Promise<void> {
-  if (signal?.aborted) return Promise.reject(abortedError());
-  return new Promise((resolve, reject) => {
-    const onAbort = () => { clearTimeout(timer); reject(abortedError()); };
-    const timer = setTimeout(() => { signal?.removeEventListener('abort', onAbort); resolve(); }, delayMs);
-    signal?.addEventListener('abort', onAbort, { once: true });
-  });
-}
-
 /** One dispatched attempt of a semantic mutation. Replay, duplicate mapping and outcome rules live in the lazily loaded write engine. */
 async function dispatchWrite(state: ClientState, request: WriteRequest): Promise<ReadResponse> {
-  let options: ReturnType<typeof validateExecutionOptions>;
-  try { options = validateExecutionOptions(request.options); }
-  catch (error) {
-    if (isDataverseError(error)) deliverDiagnostic(state.diagnostics, { type: 'validation', errorKind: error.details.kind, errorCode: error.details.code });
-    throw error;
-  }
+  const options = admittedOptions(state, request.options);
   if (options.signal?.aborted) throw abortedError();
-  const effective: ClientState = Object.freeze({ ...state, timeoutMs: options.timeoutMs ?? state.timeoutMs, maxResponseBytes: options.maxResponseBytes ?? state.maxResponseBytes });
   const input: RawRequest = {
     method: request.method, path: '',
     ...(request.bodyText === undefined ? {} : { body: new JsonText(request.bodyText) }),
@@ -384,14 +377,5 @@ async function dispatchWrite(state: ClientState, request: WriteRequest): Promise
     ...(request.ifNoneMatch === undefined ? {} : { ifNoneMatch: request.ifNoneMatch }),
     ...(options.signal ? { signal: options.signal } : {}),
   };
-  const raw = await runRequest(effective, input, request.url, request.headers ?? {}, { intent: 'write', profile: 'web-api', feature: request.feature });
-  const requestId = diagnosticCorrelation(raw.headers.req_id, 'requestId').requestId ?? diagnosticCorrelation(raw.headers['x-ms-service-request-id'], 'serviceRequestId').serviceRequestId;
-  return Object.freeze({ status: raw.status, headers: raw.headers, body: raw.body, ...(requestId === undefined ? {} : { requestId }) });
+  return readResponse(await runRequest(limitedBy(state, options), input, request.url, request.headers ?? {}, { intent: 'write', profile: 'web-api', feature: request.feature }));
 }
-
-
-
-
-
-
-

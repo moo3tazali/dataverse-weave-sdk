@@ -1,4 +1,4 @@
-export { getServerErrorDetails, getTransportErrorCause, type ServerErrorDetails } from './server-error.js';
+export { getDuplicateKind, getServerErrorDetails, getTransportErrorCause, type DuplicateKind, type ServerErrorDetails } from './server-error.js';
 export type { HttpRequest, HttpResponse, HttpTransport } from './transport.js';
 import type { AnyEntityDescriptorShape, ChoiceDomain, LookupFieldKeys, WritableLookupTargets } from './schema/types.js';
 export type { BooleanManagedProperty, BooleanManagedPropertyWrite, ChoiceDomain, CreateInput, EmailFacet, EntityRow, FacetTargets, Lookup, ReadFields, ResolvedLookup, RowMeta, Schema, SchemaFacets, UnscopedGuid, UpdateInput } from './schema/types.js';
@@ -640,7 +640,7 @@ export type { Capability } from './capability.js';
 export type ErrorFeature = 'odata' | 'search' | 'sql' | 'view' | 'fetchxml' | 'operation' | 'file' | 'image' | 'activity' | 'batch' | 'xrm' | 'raw';
 /**
  * The closed set of error families. `configuration`: an invalid client option, URL, header or execution option, or a feature unsupported for this client. `auth`: no token could be obtained (a Dataverse 401 is `http`).
- * `query`: a query, filter, projection, key or payload failed local validation. `http`: Dataverse answered with an error status other than 412 and 429. `concurrency`: 412, the ETag no longer matches.
+ * `query`: a query, filter, projection, key or payload failed local validation. `http`: Dataverse answered with an error status other than 412 and 429. `concurrency`: 412, the ETag no longer matches or the record already exists; `getDuplicateKind` tells them apart.
  * `throttled`: 429. `transport`: no usable response (connection lost, timeout, oversized response, redirect off the organization origin). `mapping`: the call worked but the response could not be mapped to a truthful result.
  * `batch`: a batch envelope could not be correlated with its operations. `cancelled`: the caller's `AbortSignal` fired.
  */

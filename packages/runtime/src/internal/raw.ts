@@ -8,7 +8,7 @@ import type { RawRequest, RawResponse } from '../client.js';
 import { abortedError, configurationError, runRequest, type ClientState } from './request.js';
 import { deliverDiagnostic } from './diagnostics.js';
 import { protectedHeaderError, userHeaders, validateHeader } from '../protocol/headers.js';
-import { rawWebApiUrl } from '../protocol/url.js';
+import { invalidRequestUrl, webApiUrl } from '../protocol/url.js';
 import { uncertainStatus } from '../write/execute.js';
 
 interface PreparedRawRequest { readonly url: URL; readonly headers: Readonly<Record<string, string>> }
@@ -28,6 +28,15 @@ export async function executeRaw<Decoded = unknown>(state: ClientState, input: R
 function uncertainRawOutcome(method: RawRequest['method'], error: unknown): unknown {
   if (method === 'GET' || method === 'HEAD' || !isDataverseError(error) || error.details.outcome !== 'failed' || !uncertainStatus(error.details.status)) return error;
   return copyServerError(new DataverseError(error.message, { ...error.details, outcome: 'unknown' }), error);
+}
+
+/**
+ * Web API URL for a caller-supplied raw path. On top of {@link webApiUrl} it rejects an absolute-URL-looking path (`https://other.test/x`) and empty path
+ * segments (`a//b`, a trailing slash): neither can change the origin, but both are ambiguous to proxies and servers and are never a valid Web API path.
+ */
+export function rawWebApiUrl(origin: string, apiVersion: string, path: string, query?: URLSearchParams | string): URL {
+  if (typeof path === 'string' && (/^[a-z][a-z\d+.-]*:/i.test(path.split('/')[0] ?? '') && path.includes('//') || path.split('/').some((part) => part === ''))) throw invalidRequestUrl();
+  return webApiUrl(origin, apiVersion, path, query);
 }
 
 function prepareRawRequest(state: ClientState, input: RawRequest): PreparedRawRequest {

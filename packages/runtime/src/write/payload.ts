@@ -26,6 +26,11 @@ export interface PayloadPlan {
    * for a member must equal the key value (`PAYLOAD_KEY_CONFLICT` otherwise, refused before send); an absent member is written from it.
    */
   readonly keyValues?: Readonly<Record<string, unknown>>;
+  /**
+   * Caller-assigned primary key of a create, already validated and lower-cased. It is written as the table's primary id property. Only the create paths pass it; the primary
+   * key stays a read-only field, so a payload that names it is still refused (`PAYLOAD_FIELD_READONLY`).
+   */
+  readonly primaryId?: string;
 }
 
 const GUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -258,6 +263,7 @@ export function serializePayload(descriptor: DescriptorView, input: unknown, pla
       present.add(member);
     }
   }
+  if (plan.primaryId !== undefined) entries.push(`${JSON.stringify(descriptor.header.primaryIdField)}:${JSON.stringify(plan.primaryId)}`);
   statePair(descriptor, stateNumbers);
   if (plan.operation === 'update' || plan.operation === 'update-only') {
     if (present.size === 0) throw queryError('PAYLOAD_EMPTY', 'An update needs at least one field to change.');

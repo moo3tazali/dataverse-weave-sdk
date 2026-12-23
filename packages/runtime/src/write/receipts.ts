@@ -6,8 +6,20 @@
 import type { Etag, Guid } from '../index.js';
 import type { ReadResponse } from '../internal/read-context.js';
 import type { DescriptorView } from '../read/descriptor.js';
-import { mappingError } from '../read/errors.js';
+import { mappingError, queryError } from '../read/errors.js';
+import { resolveAddress } from './alternate-key.js';
 import type { AlternateKeyAddress, CreateReceipt, EntityAddress, UpdateReceipt, UpsertReceipt, DeleteReceipt } from './types.js';
+
+/**
+ * The caller-assigned record id of a create (`create(input, { id })`): `undefined` when not given, otherwise the GUID lower-cased. Any other value, including an
+ * alternate-key address, is `ADDRESS_INVALID` (kind `query`, outcome `not-submitted`), the same rule and code every record id uses.
+ */
+export function createIdOf(descriptor: DescriptorView, value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  const resolved = typeof value === 'string' ? resolveAddress(descriptor, value) : undefined;
+  if (resolved?.kind !== 'id') throw queryError('ADDRESS_INVALID', 'An entity identifier is required.', ['id']);
+  return resolved.address as string;
+}
 
 const ENTITY_ID_PATH = /^\/api\/data\/v\d+\.\d+\/([A-Za-z_][A-Za-z0-9_]*)\(([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})\)$/i;
 const ANY_KEY_PATH = /^\/api\/data\/v\d+\.\d+\/([A-Za-z_][A-Za-z0-9_]*)\(.+\)$/;
@@ -55,8 +67,10 @@ export function createdId(origin: string, descriptor: DescriptorView, response: 
   return id;
 }
 
-export function createReceipt(origin: string, descriptor: DescriptorView, response: ReadResponse): CreateReceipt<string> {
+/** `requested` is the caller-assigned id of the create, lower-cased; a different identity in the response is `MUTATION_IDENTITY_INVALID` (the write succeeded). */
+export function createReceipt(origin: string, descriptor: DescriptorView, response: ReadResponse, requested?: string): CreateReceipt<string> {
   const id = createdId(origin, descriptor, response) as Guid<string>;
+  if (requested !== undefined && id !== requested) throw mappingError('MUTATION_IDENTITY_INVALID', 'The created record is not the one requested.', response.status);
   const etag = etagOf(response);
   return Object.freeze({ kind: 'created' as const, id, ref: Object.freeze({ entity: descriptor.header.logicalName, id }), status: response.status, ...(etag === undefined ? {} : { etag }) });
 }

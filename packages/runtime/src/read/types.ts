@@ -112,7 +112,7 @@ export type ExpandedPaging<Item> =
       readonly kind: 'none';
     }
   | {
-      /** The service returned a link to the related collection, without paging information (a single-level expansion). Following it re-reads the collection. The link is checked to name exactly this row's navigation. */
+      /** The service returned a link to the related collection, without paging information (no skip token). Following it re-reads the collection. The link is checked to name exactly this row's navigation. */
       readonly kind: 'source';
       /**
        * Opens the related collection as a fresh query (not a continuation of the root page).
@@ -123,7 +123,7 @@ export type ExpandedPaging<Item> =
     }
   | {
       /**
-       * The service supplied proof of a true continuation: the query nests an expansion, asked for a page size, and the link carries a skip token. The first `next()` returns the next rows of the related
+       * The service returned a link that carries a skip token, so it resumes after `items`. The first `next()` returns the next rows of the related
        * collection (not a repeat of `items`), and each further call advances; it resolves `undefined` when none remains.
        */
       readonly kind: 'continuation';
@@ -145,8 +145,17 @@ export interface ExpandedCollection<Item> {
    * `'complete'` is part of the type but the shipped runtime never produces it, so do not wait for it.
    */
   readonly completeness: 'unverified' | 'complete' | 'more';
-  /** How to read beyond `items`; see `ExpandedPaging`. */
+  /** How to read beyond `items`; see `ExpandedPaging`. To get the whole set, use `readAll`. */
   readonly paging: ExpandedPaging<Item>;
+  /**
+   * Reads the whole related collection: a new query of this row's relationship with the expansion's own fields, filter, order and nested expansions, followed to its last page. It does not reuse `items`,
+   * so it is right whatever `completeness` says, and a row that moves between pages is returned once.
+   * It never returns part of the set: unlike `iterate`, reaching `maxPages` or `maxItems` while more rows remain rejects with `ITERATION_LIMIT_EXCEEDED`, and a failed or cancelled page rejects with that error.
+   * The rows are read now, so they can differ from `items` if the data changed. Each call reads again; call it only for the rows that need it, since every call is at least one request.
+   * @param options - The options of `iterate`: `signal`, `maxPages`, `maxItems`, and per page `timeoutMs`, `maxResponseBytes` and `retry`.
+   * @returns Every related row, in a frozen array.
+   */
+  readAll(options?: IterateOptions): Promise<readonly Item[]>;
 }
 
 /* ---------- registry ---------- */

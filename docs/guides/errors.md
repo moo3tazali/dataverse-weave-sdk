@@ -125,7 +125,7 @@ A batch is the clearest example. Its envelope can come back with HTTP 200 while 
 | `auth` | A token could not be obtained: provider failure, rejected credentials, timeout. A Dataverse 401 is not this kind. | `not-submitted` |
 | `query` | A query, filter, projection, key, payload or option failed local validation: unknown field, read-only field, URL too long. | `not-submitted` |
 | `http` | Dataverse answered with an error status. `status` and `odataCode` hold the evidence; a 401 and a 403 are here. | `failed` |
-| `concurrency` | The service answered 412: a specific ETag no longer matches. | `failed` |
+| `concurrency` | The service answered 412: a specific ETag no longer matches, or a record with the same id or alternate key exists. `getDuplicateKind` tells them apart. | `failed` |
 | `throttled` | The service answered 429. `retryAfterMs` holds the requested wait when it sent one. | `failed` |
 | `transport` | No usable response: connection lost, timeout, response over the size limit, redirect outside the organization. | `unknown`, or `succeeded` when a successful head was seen |
 | `mapping` | The call worked, but the answer could not be turned into a truthful result. | `succeeded` |
@@ -148,7 +148,7 @@ The function below is a complete, exhaustive classification. It checks the outco
 
 <!-- snippet: examples/platform/errors.ts#imports -->
 ```ts
-import { getServerErrorDetails, getTransportErrorCause, isDataverseError, requireEtag, type ErrorKind, type Guid } from 'dataverse-weave';
+import { getDuplicateKind, getServerErrorDetails, getTransportErrorCause, isDataverseError, requireEtag, type ErrorKind, type Guid } from 'dataverse-weave';
 import { createBatch, getBatchReport } from 'dataverse-weave/batch';
 import { Account, createClient } from '../../dataverse.generated/index.js';
 type Client = ReturnType<typeof createClient>;
@@ -216,6 +216,35 @@ export async function renameAccount(client: Client, id: Guid<'account'>, name: s
   }
 }
 ```
+
+### A duplicate or a stale ETag?
+
+Dataverse answers 412 to three different refusals: a stale ETag, a primary id that is already taken, and an alternate key that is already taken. All three are `kind: 'concurrency'` with `code: 'PRECONDITION_FAILED'`, because nothing was written in any of them. `getDuplicateKind(error)` reads the server's own code and separates them.
+
+| Refusal | `odataCode` | `getDuplicateKind` |
+| --- | --- | --- |
+| A record with this primary id exists | `0x80040237` | `'record'` |
+| Another record holds these alternate key values | `0x80060892` | `'alternate-key'` |
+| The ETag no longer matches | `0x80060882` | `undefined` |
+
+<!-- snippet: examples/platform/errors.ts#duplicate-kind -->
+```ts
+export async function createAccountOnce(client: Client, accountId: Guid<'account'>, reference: string): Promise<'created' | 'id-taken' | 'reference-taken'> {
+  try {
+    await client.entity(Account).create({ newExternalref: reference, name: 'Example Account' }, { id: accountId });
+    return 'created';
+  } catch (error) {
+    const duplicate = getDuplicateKind(error); // undefined for a stale ETag and for every other error
+    // Only an authoritative refusal: with an unknown outcome, an earlier attempt of this same call may have created the record.
+    if (duplicate === undefined || !isDataverseError(error) || error.details.outcome !== 'failed') throw error;
+    return duplicate === 'record' ? 'id-taken' : 'reference-taken';
+  }
+}
+```
+
+When a create collides on both, Dataverse reports the primary id, so an exact repeat of a create that already succeeded is `'record'`. A match of a duplicate detection rule is a different refusal, `DUPLICATE_DETECTED`; see [duplicate detection](duplicate-detection.md).
+
+The function also accepts the `error` of one operation of a [batch report](batch.md#reading-the-report), and it returns `undefined` for anything else you pass.
 
 ### An unknown outcome is not "catch and retry"
 

@@ -19,6 +19,7 @@ export async function sendWelcome(
     cc: [],
     bcc: [],
     regarding: { entity: 'account', id: accountId }, // an { entity, id } pair; ref(Account, accountId) builds the same thing
+    priority: 'high', // 'low', 'normal' or 'high'; left out, Dataverse applies its default
   });
   await draft.attach({ name: 'welcome.pdf', contentType: 'application/pdf', data: pdf });
   const receipt = await draft.send();

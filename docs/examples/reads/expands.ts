@@ -41,24 +41,16 @@ export async function contactsWithTheirParentAccount(client: DataverseClient<Sch
 // #endregion expand-nested
 
 // #region expand-completeness
-import type { ExpandedCollection, Page } from 'dataverse-weave';
-export async function allRelatedItems<Item>(related: ExpandedCollection<Item>): Promise<readonly Item[]> {
-  if (related.paging.kind === 'none') return related.items; // no link: the SDK cannot claim more exists, and cannot claim it does not
-  if (related.paging.kind === 'continuation') {
-    // The service proved a true continuation (nested expansion, page size, skip token): the pages are the NEXT rows, so they extend related.items.
-    const rest: Item[] = [...related.items];
-    for (let page = await related.paging.next(); page !== undefined; page = await related.paging.next()) rest.push(...page.items);
-    return rest;
+export async function everyContactOf(client: DataverseClient<Schema>, signal: AbortSignal) {
+  const page = await client.entity(Account).query((q) =>
+    q.select('name').expand('contact_customer_accounts', (c) => c.select('fullname').orderBy('fullname'), { as: 'contacts' }));
+  const result: { readonly account: string | null; readonly contacts: readonly (string | null)[] }[] = [];
+  for (const row of page.items) {
+    // One extra read per account, for the whole set. It never returns a part of it: a limit, a failure or an abort rejects.
+    const contacts = await row.contacts.readAll({ signal, maxItems: 5_000 });
+    result.push({ account: row.name, contacts: contacts.map((contact) => contact.fullname) });
   }
-  // The service returned a link to the related collection. Restarting it is a fresh query, not a continuation of the root page,
-  // and it repeats the rows already held, so the restarted pages replace related.items instead of extending it.
-  const items: Item[] = [];
-  let page: Page<Item> | undefined = await related.paging.restart();
-  while (page !== undefined) {
-    items.push(...page.items);
-    page = await page.next();
-  }
-  return items;
+  return result;
 }
 // #endregion expand-completeness
 

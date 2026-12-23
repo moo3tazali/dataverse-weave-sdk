@@ -110,7 +110,7 @@ const NOT_MULTI = new Set([...MEMBERSHIP, 'boolean', 'managedboolean']);
 function compare(ctx: FilterContext, op: 'eq' | 'ne' | 'gt' | 'ge' | 'lt' | 'le', selector: unknown, value: unknown): Predicate {
   const field = filterField(ctx, selector);
   if (op === 'eq' || op === 'ne') requireKinds(field, NOT_MULTI, 'This field category does not support equality comparison; use Dataverse query functions for multi-select choices.');
-  else requireKinds(field, ORDERED, 'Ordered comparison requires an ordered field category.');
+  else requireKinds(field, ORDERED, 'This field category does not support ordered comparison.');
   return make({ t: 'cmp', op, field: comparisonName(field), value: resolveOperand(ctx, field, value) }, ctx);
 }
 
@@ -122,20 +122,23 @@ function textFunction(ctx: FilterContext, fn: 'contains' | 'startswith' | 'endsw
 
 function listFunction(ctx: FilterContext, name: 'In' | 'NotIn', selector: unknown, values: unknown): Predicate {
   const field = filterField(ctx, selector);
-  requireKinds(field, MEMBERSHIP, 'This field category does not support list membership.');
-  if (!Array.isArray(values) || values.length === 0) throw queryError('FILTER_LIST_EMPTY', 'A membership list needs at least one value.', operandPath(field));
-  if (values.length > MAX_LIST_VALUES) throw queryError('FILTER_LIST_TOO_LONG', 'The membership list exceeds the supported size.', operandPath(field));
-  const items = (values as unknown[]).map((value) => {
-    if (value === null || value === undefined) throw queryError('FILTER_NULL_VALUE', 'Membership lists reject null; use isNull.', operandPath(field));
+  requireKinds(field, MEMBERSHIP, `This field category does not support ${name}.`);
+  if (!Array.isArray(values) || values.length === 0) throw queryError('FILTER_LIST_EMPTY', `${name} needs at least one value.`, operandPath(field));
+  if (values.length > MAX_LIST_VALUES) throw queryError('FILTER_LIST_TOO_LONG', `${name} exceeds the supported size.`, operandPath(field));
+  // Array.from also visits the holes of a sparse array, which map would skip.
+  const items = Array.from(values as unknown[], (value) => {
+    if (value === null || value === undefined) throw queryError('FILTER_NULL_VALUE', 'Use isNull/isNotNull for null tests.', operandPath(field));
     try { return arrayElementText(serializeLiteral(field, value), value, field); }
     catch (error) { throw fieldFailure(error, 'FILTER_VALUE_INVALID', operandPath(field)); }
   });
-  return arrayFunction(ctx, field, name, items);
+  if (ctx.lambdaDepth === 0) return arrayFunction(ctx, field, name, items);
+  // Dataverse documents its query functions only outside any/all, so inside one the checked list is written as the comparisons it stands for.
+  return name === 'In' ? combine(ctx, 'or', values.map((value) => compare(ctx, 'eq', selector, value))) : combine(ctx, 'and', values.map((value) => compare(ctx, 'ne', selector, value)));
 }
 
 function between(ctx: FilterContext, selector: unknown, low: unknown, high: unknown): Predicate {
   const field = filterField(ctx, selector);
-  requireKinds(field, RANGE, 'between requires a numeric or temporal field.');
+  requireKinds(field, RANGE, 'This field category does not support between.');
   const items = [low, high].map((value) => {
     try { return arrayElementText(serializeLiteral(field, value), value, field); }
     catch (error) { throw fieldFailure(error, 'FILTER_VALUE_INVALID', operandPath(field)); }
@@ -163,7 +166,7 @@ function lambda(ctx: FilterContext, op: 'any' | 'all', navigation: unknown, buil
   const childCtx: FilterContext = { ...ctx, descriptor: target, lambdaDepth: ctx.lambdaDepth + 1 };
   const predicate = (build as (child: unknown) => unknown)(createFilterBuilder(childCtx));
   const child = predicateNode(predicate, target.header.logicalName);
-  if (containsFunction(child)) throw queryError('FILTER_LAMBDA_UNSUPPORTED', 'Membership, range and Dataverse functions are not supported inside any/all.', ['where', navigation]);
+  if (containsFunction(child)) throw queryError('FILTER_LAMBDA_UNSUPPORTED', 'Range and Dataverse functions are not supported inside any/all.', ['where', navigation]);
   return make({ t: 'lambda', op, navigation, child }, ctx);
 }
 
@@ -212,11 +215,11 @@ function dataverseFunction(ctx: FilterContext, descriptor: unknown, args: unknow
     case 'choice-values': {
       const list = value as unknown;
       if (!Array.isArray(list) || list.length === 0 || list.length > 150) fail('expected 1 to 150 choice values');
-      const items = (list as unknown[]).map((entry) => { try { return arrayElementText(serializeLiteral({ ...field, kind: 'choice' } as FieldLike, entry), entry, field); } catch { return fail('invalid choice value'); } });
+      const items = Array.from(list as unknown[], (entry) => { try { return arrayElementText(serializeLiteral({ ...field, kind: 'choice' } as FieldLike, entry), entry, field); } catch { return fail('invalid choice value'); } });
       return arrayFunction(ctx, field, name, items);
     }
     case 'period-year': {
-      if (!Array.isArray(value) || value.length !== 2 || !(value as unknown[]).every((part) => typeof part === 'number' && Number.isSafeInteger(part) && part >= 0 && part <= 9999)) fail('expected [period, year] integers');
+      if (!Array.isArray(value) || value.length !== 2 || !Array.from(value as unknown[]).every((part) => typeof part === 'number' && Number.isSafeInteger(part) && part >= 0 && part <= 9999)) fail('expected [period, year] integers');
       return arrayFunction(ctx, field, name, (value as number[]).map((part) => JSON.stringify(String(part))));
     }
     default: return fail('unsupported value kind');

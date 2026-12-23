@@ -40,6 +40,38 @@ export function getServerErrorDetails(error: unknown): ServerErrorDetails | unde
 }
 
 /**
+ * What a create collided with. `record`: the record itself already exists, so its primary id is taken (Dataverse code `0x80040237`).
+ * `alternate-key`: another record already holds the values of an alternate key (Dataverse code `0x80060892`).
+ */
+export type DuplicateKind = 'record' | 'alternate-key';
+
+/**
+ * Tells a duplicate record from a stale ETag. Dataverse answers HTTP 412 to both, so both have kind `concurrency` and code `PRECONDITION_FAILED`; only the server's own code separates them.
+ * It says why the last answer was a refusal, not who created the record: when `details.outcome` is `unknown`, an earlier attempt of the same call may have created it, so read the record before deciding.
+ * Matches of duplicate detection rules are a different refusal, with code `DUPLICATE_DETECTED`.
+ *
+ * @param error - A caught SDK error, or the `error` or `cause` of one operation of a batch report.
+ * @returns What the write collided with, or `undefined` for every other value, including a stale ETag.
+ *
+ * @example
+ * ```ts
+ * try {
+ *   await client.entity(Account).create(input, { id });
+ * } catch (error) {
+ *   if (getDuplicateKind(error) !== 'record') throw error;
+ *   // A record with this id exists already.
+ * }
+ * ```
+ */
+export function getDuplicateKind(error: unknown): DuplicateKind | undefined {
+  try {
+    const value = error as { readonly details?: { readonly odataCode?: unknown }; readonly odataCode?: unknown };
+    const code = value.details?.odataCode ?? value.odataCode;
+    return code === '0x80040237' ? 'record' : code === '0x80060892' ? 'alternate-key' : undefined;
+  } catch { return undefined; }
+}
+
+/**
  * Explicitly retrieves the original transport exception caught by the SDK, when one was recorded.
  * Treat the returned value as untrusted and potentially sensitive; do not log or display it without an application disclosure policy.
  * Returns `undefined` when no transport cause is available, or when the original thrown value itself was `undefined`.

@@ -6,7 +6,7 @@ import type { ErrorKind, Guid } from '../index.js';
 import type { DefaultShape, DescriptorOf, EntitiesOf, NameOf, ExecutionOptions, RegisteredDescriptor } from '../read/types.js';
 import type { RelationshipReceipt } from '../relationships/types.js';
 import type { CreateInput, FieldsOf, RelationshipDescriptor, UpdateInput, WritableLookupTargets, AnyEntityDescriptorShape } from '../schema/types.js';
-import type { CreateReceipt, DeleteReceipt, ExactKeys, ReturnProjection, UpdateReceipt } from '../write/types.js';
+import type { CreateId, CreateReceipt, DeleteReceipt, ExactKeys, ReturnProjection, UpdateReceipt } from '../write/types.js';
 import type { DuplicateDetectionOptions, NoDuplicateDetectionOptions, Etag } from '../index.js';
 
 /* ---------- report ---------- */
@@ -195,7 +195,8 @@ export interface OperationHandle {
 /* ---------- options ---------- */
 /**
  * Options of a staged create: `duplicateDetection: 'prevent'` asks Dataverse to run duplicate detection (a match fails the operation with code `DUPLICATE_DETECTED`).
- * There is no `ifMatch`, because a new record has no version to check.
+ * There is no `ifMatch`, because a new record has no version to check. A staged `create` also takes `id`, typed to its entity: it is validated when staged
+ * (`ADDRESS_INVALID`), the response must identify that record (`MUTATION_IDENTITY_INVALID`), and later operations of the changeset may still reference the create with `ref`.
  */
 export interface BatchCreateOptions extends DuplicateDetectionOptions {
   /** Never accepted on create. */
@@ -262,7 +263,7 @@ export interface ChangesetBuilder<Schema, Scope> {
    * @returns A handle usable only with `ref` of this changeset.
    * @throws `BATCH_BUILDER_CLOSED` after the callback returned, `BATCH_TOO_MANY_OPERATIONS` beyond 1,000 operations, `BATCH_REF_FOREIGN` or `BATCH_REF_FORWARD` for a bad staged reference.
    */
-  create<Descriptor extends AnyEntityDescriptorShape, Input extends WithStaged<Descriptor, CreateOf<Descriptor>, Scope>>(descriptor: Descriptor & RegisteredDescriptor<Schema, Descriptor>, input: Input & ExactKeys<Input, WithStaged<Descriptor, CreateOf<Descriptor>, Scope>>, options?: BatchCreateOptions): CreateHandle<NameOf<Descriptor>, Scope>;
+  create<Descriptor extends AnyEntityDescriptorShape, Input extends WithStaged<Descriptor, CreateOf<Descriptor>, Scope>>(descriptor: Descriptor & RegisteredDescriptor<Schema, Descriptor>, input: Input & ExactKeys<Input, WithStaged<Descriptor, CreateOf<Descriptor>, Scope>>, options?: BatchCreateOptions & CreateId<NameOf<Descriptor>>): CreateHandle<NameOf<Descriptor>, Scope>;
   /**
    * Stages an update (PATCH) of one record by Guid; alternate-key addresses are not accepted (`ADDRESS_INVALID`). Unless `ifMatch` is given the SDK sends
    * `If-Match: *`, so the update cannot create a missing record. A lookup in the patch may be a staged reference to an earlier create of this changeset.
@@ -335,7 +336,7 @@ export interface PlanBuilder<Schema> {
    * @returns An opaque handle; the outcome is in the report.
    * @throws `BATCH_BUILDER_CLOSED` after the callback returned, `BATCH_BUILDER_BUSY` while a changeset is being staged, `BATCH_TOO_MANY_OPERATIONS` beyond 1,000 operations.
    */
-  create<Descriptor extends AnyEntityDescriptorShape, Input extends CreateOf<Descriptor>>(descriptor: Descriptor & RegisteredDescriptor<Schema, Descriptor>, input: Input & ExactKeys<Input, CreateOf<Descriptor>>, options?: BatchCreateOptions): OperationHandle;
+  create<Descriptor extends AnyEntityDescriptorShape, Input extends CreateOf<Descriptor>>(descriptor: Descriptor & RegisteredDescriptor<Schema, Descriptor>, input: Input & ExactKeys<Input, CreateOf<Descriptor>>, options?: BatchCreateOptions & CreateId<NameOf<Descriptor>>): OperationHandle;
   /**
    * Stages an independent update by Guid (no alternate keys). Unless `ifMatch` is given the SDK sends `If-Match: *`, so it cannot create a missing record.
    * @param descriptor - Generated descriptor of a schema entity.

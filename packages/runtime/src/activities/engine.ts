@@ -78,11 +78,15 @@ async function step<Value>(operation: string, work: () => Promise<Value>, draft?
   }
 }
 
-function executionOf(options: unknown): ExecutionOptions {
+/** `extra` names the keys this step accepts beyond the shared execution options: only the draft create takes `id`. */
+function executionOf(options: unknown, extra: readonly string[] = []): ExecutionOptions {
   let checked: ExecutionOptions;
-  try { checked = validateExecutionOptions(options); } catch { return invalid('ACTIVITY_OPTION_INVALID', 'The options must be an object with signal, timeoutMs and maxResponseBytes only.', ['options']); }
-  if (checked.retry !== undefined || checked.formatted !== undefined) invalid('ACTIVITY_OPTION_INVALID', 'An email workflow accepts signal, timeoutMs and maxResponseBytes only; it is never retried.', ['options']);
-  return checked;
+  try { checked = validateExecutionOptions(options, extra); } catch { return invalid('ACTIVITY_OPTION_INVALID', 'The options must be an object with signal, timeoutMs and maxResponseBytes only; the draft create also accepts id.', ['options']); }
+  if (checked.retry !== undefined || checked.formatted !== undefined) invalid('ACTIVITY_OPTION_INVALID', 'An email workflow does not accept retry or formatted; it is never retried.', ['options']);
+  // Keys this step owns (such as `id` of the draft create) are removed here, so only the shared execution options reach the write pipeline.
+  const shared: Record<string, unknown> = { ...checked };
+  for (const key of extra) delete shared[key];
+  return shared as ExecutionOptions;
 }
 
 /* ---------- input validation ---------- */
@@ -143,9 +147,20 @@ function regardingBind(context: WriteContext, facet: ReturnType<typeof facetOf>,
   return { name: `${facet.regarding[entity] as string}@odata.bind`, bind: `/${header.entitySetName}(${id})`, entity: header.logicalName, id, primaryIdField: header.primaryIdField };
 }
 
+/** `prioritycode` of the documented email priorities. */
+const PRIORITY: Readonly<Record<string, number>> = Object.freeze({ low: 0, normal: 1, high: 2 });
+
+/** The caller-assigned identifier of the draft: a GUID, lower-cased; `undefined` when not given. Malformed text is `ADDRESS_INVALID` before anything is sent. */
+function requestedEmailId(options: unknown): string | undefined {
+  const value = typeof options === 'object' && options !== null ? (options as { readonly id?: unknown }).id : undefined;
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || !GUID.test(value)) return invalid('ADDRESS_INVALID', 'id must be a GUID.', ['id']);
+  return value.toLowerCase();
+}
+
 function emailBody(context: WriteContext, input: unknown, template: boolean): Record<string, unknown> {
   if (!plain(input)) return invalid('ACTIVITY_INPUT_INVALID', 'The email input must be an object.', ['input']);
-  exactKeys(input, template ? ['subject', 'body', 'from', 'to', 'cc', 'bcc'] : ['subject', 'body', 'from', 'to', 'cc', 'bcc', 'regarding'], ['input']);
+  exactKeys(input, template ? ['subject', 'body', 'from', 'to', 'cc', 'bcc'] : ['subject', 'body', 'from', 'to', 'cc', 'bcc', 'regarding', 'priority'], ['input']);
   const body: Record<string, unknown> = {};
   if (!template || input.subject !== undefined) body.subject = text(input.subject, 'subject', EMAIL_LIMITS.maxSubjectChars);
   if (!template || input.body !== undefined) body.description = text(input.body, 'body', EMAIL_LIMITS.maxBodyChars);
@@ -157,6 +172,11 @@ function emailBody(context: WriteContext, input: unknown, template: boolean): Re
   if (!template && input.regarding !== undefined) {
     const regarding = regardingBind(context, facet, input.regarding, ['regarding']);
     body[regarding.name] = regarding.bind;
+  }
+  // Omitted, no prioritycode property is written at all, so the body stays byte-identical to a draft without a priority.
+  if (!template && input.priority !== undefined) {
+    if (typeof input.priority !== 'string' || !Object.hasOwn(PRIORITY, input.priority)) invalid('ACTIVITY_INPUT_INVALID', 'priority must be low, normal or high.', ['priority']);
+    body.prioritycode = PRIORITY[input.priority as string];
   }
   return body;
 }
@@ -256,11 +276,17 @@ function handleOf(context: WriteContext, id: string): EmailHandle {
 /** `client.activities.email.create(input, options?)`: persists a draft (the email and its parties in one deep insert) and returns its handle. */
 export function emailCreate(context: WriteContext, input: unknown, options?: unknown): Promise<EmailHandle> {
   return guarded(context, () => step('email.create', async () => {
-    const execution = executionOf(options);
+    const execution = executionOf(options, ['id']);
+    const requested = requestedEmailId(options);
     const body = emailBody(context, input, false);
+    // The email's primary key is `activityid`; it is written only when the caller named the draft.
+    if (requested !== undefined) body.activityid = requested;
     const response = await post(context, 'emails', body, execution, 'email.create');
     expectCreated(response);
-    return handleOf(context, identityOf(context, 'emails', response));
+    const created = identityOf(context, 'emails', response);
+    // The draft exists under the identity the response reports; when that is not the requested one the handle is not returned, and the evidence stays `unknown`.
+    if (requested !== undefined && created !== requested) throw mappingError('MUTATION_IDENTITY_INVALID', 'The created email is not the one requested.', response.status, undefined, FEATURE);
+    return handleOf(context, created);
   }));
 }
 

@@ -1,5 +1,5 @@
 // #region imports
-import { isDataverseError, money, type DataverseClient, type Guid } from 'dataverse-weave';
+import { getDuplicateKind, isDataverseError, money, type DataverseClient, type Guid } from 'dataverse-weave';
 import { Account, type Schema } from '../../dataverse.generated/index.js';
 // #endregion imports
 
@@ -27,6 +27,23 @@ export async function createAndProject(client: DataverseClient<Schema>) {
   return { id: row.id, name: row.name, revenue: row.revenue };
 }
 // #endregion create-return
+
+// #region create-with-id
+export async function createWithKnownId(client: DataverseClient<Schema>, accountId: Guid<'account'>) {
+  // Generate the id once, for example guid<'account'>(crypto.randomUUID()), and store it before the first attempt.
+  const accounts = client.entity(Account);
+  try {
+    const receipt = await accounts.create({ newExternalref: 'SYN-004', name: 'Example Account' }, { id: accountId });
+    return { state: 'created' as const, id: receipt.id }; // the id you sent; anything else would have been an error
+  } catch (error) {
+    if (!isDataverseError(error)) throw error;
+    // Either no answer arrived, or a record with this id exists already. Both are settled by reading that one record.
+    if (error.details.outcome !== 'unknown' && getDuplicateKind(error) !== 'record') throw error;
+    const existing = await accounts.get(accountId, (q) => q.select('name', 'newExternalref'));
+    return existing === null ? { state: 'absent' as const } : { state: 'present' as const, row: existing };
+  }
+}
+// #endregion create-with-id
 
 // #region update-basic
 export async function reviseAccount(client: DataverseClient<Schema>, accountId: Guid<'account'>) {

@@ -3,6 +3,8 @@ import { dataGraph, deepFreeze, validateSchemaDefinition } from './validate.js';
 import type { AnyEntityDescriptorShape, Schema, SchemaDefinition, SchemaFacets } from './types.js';
 
 const SEALED: unique symbol = Symbol.for('dataverse-weave.schema.abi') as never;
+/** Schemas this module sealed. They are deeply frozen, so a client accepts them without walking them again. */
+const sealed = new WeakSet<object>();
 
 /**
  * Validates and seals one generated (or hand-authored) schema. Validation is synchronous, offline and bounded (at most 5,000 entities, 5,000 fields and 5,000 relationships per entity, 10,000 choice members, names up to 128 characters).
@@ -20,7 +22,8 @@ export function createSchema<const Entities extends Readonly<Record<string, AnyE
   validateSchemaDefinition(definition);
   const schema = { abi: definition.abi, fingerprint: definition.fingerprint, entities: definition.entities, operations: (definition.operations ?? {}) as Operations, facets: (definition.facets ?? {}) as Facets };
   Object.defineProperty(schema, SEALED, { value: 1, enumerable: false });
-  return deepFreeze(schema);
+  sealed.add(deepFreeze(schema));
+  return schema;
 }
 
 const NO_SCHEMA: object = Object.freeze({});
@@ -37,6 +40,7 @@ const NO_SCHEMA: object = Object.freeze({});
 export function admitSchema(schema: unknown): object {
   const value = schema as { readonly [SEALED]?: unknown; readonly abi?: unknown } | null;
   if (typeof value === 'object' && value !== null) {
+    if (sealed.has(value)) return value;
     try { dataGraph(value); } catch { throw abiError(); }
     if (value[SEALED] === 1 && value.abi === 1) return value;
     // An array always has an own `length`, so it never counts as empty.

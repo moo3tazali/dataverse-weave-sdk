@@ -1,6 +1,6 @@
 import { type CountResult, type ErrorFeature } from '../index.js';
 import type { ReadContext, ReadResponse } from '../internal/read-context.js';
-import type { RowCodec } from './compile.js';
+import type { ExpansionCodec, RowCodec } from './compile.js';
 import { mappingError } from './errors.js';
 import { loadEngine } from '../internal/lazy.js';
 import { ANNOTATION, isPlainRecord, mapRow, numberToken, type MapContext, type RelatedOwner } from './mapping.js';
@@ -79,15 +79,22 @@ export function responseRows(response: ReadResponse, feature: ErrorFeature): { r
   return { body, rows: body.value as readonly unknown[] };
 }
 
-export function buildPage(context: ReadContext, spec: PageSpec, response: ReadResponse, inheritedCount?: CountResult): Page<unknown> {
-  const { body, rows } = responseRows(response, spec.feature);
-  const mapContext: MapContext = {
+/** The mapping context of one response. When the rows are entity rows it also gives their expanded collections a way to the related rows. */
+export function rowContext(context: ReadContext, spec: PageSpec, response: ReadResponse): MapContext {
+  return {
     status: response.status,
     feature: spec.feature,
     ...(response.requestId === undefined ? {} : { requestId: response.requestId }),
-    ...(spec.codec ? { relatedPaging: (link: string, childCodec: RowCodec, owner: RelatedOwner): ExpandedPaging<unknown> => relatedSource(context, spec, link, childCodec, response.status, owner) } : {}),
+    ...(spec.codec ? {
+      relatedPaging: (link: string, childCodec: RowCodec, owner: RelatedOwner): ExpandedPaging<unknown> => relatedSource(context, spec, link, childCodec, response.status, owner),
+      readRelated: async (expansion: ExpansionCodec, owner: RelatedOwner, options: IterateOptions | undefined) => (await loadEngine(() => import('./iterate.js'))).readRelated(context, expansion.plan, owner, spec.formatted, options),
+    } : {}),
   };
-  const items = Object.freeze([...spec.mapRows(rows, mapContext)]);
+}
+
+export function buildPage(context: ReadContext, spec: PageSpec, response: ReadResponse, inheritedCount?: CountResult): Page<unknown> {
+  const { body, rows } = responseRows(response, spec.feature);
+  const items = Object.freeze([...spec.mapRows(rows, rowContext(context, spec, response))]);
   const link = body[ANNOTATION.nextLink];
   const continuation = link === undefined || link === null ? undefined : validateContinuation(context, link, spec.resourcePath, response.status, spec.feature, spec.pinnedParams);
   const count = spec.countRequested ? (Object.hasOwn(body, ANNOTATION.totalRecordCount) || Object.hasOwn(body, ANNOTATION.count) ? mapCount(body) : (inheritedCount ?? mapCount(body))) : undefined;
@@ -108,17 +115,15 @@ export async function fetchPage(context: ReadContext, spec: PageSpec, url: URL, 
   return buildPage(context, spec, response, inheritedCount);
 }
 
-const nestedExpansion = (codec: RowCodec | undefined): boolean => codec !== undefined && codec.expansions.some((item) => item.codec.expansions.length > 0);
-
 /**
- * An expanded collection's link, validated against its parent row. Microsoft documents two cases (Learn, "Join tables using OData"): with a single-level $expand the link is the filtered collection with no paging
- * information, so following it re-reads the rows already held (a `source` restart, planning/36 section 6.3); with a nested $expand and a max page size the link carries `$skiptoken` and returns the NEXT rows,
- * which is what a `continuation` is. A continuation is claimed only when all three facts hold (nested expansion in the query, a page size on the request, a skip token on the link).
+ * An expanded collection's link, validated against its parent row. The link itself says which of two things it is. Without `$skiptoken` it is the filtered collection with no paging information, so following it
+ * re-reads the rows already held: a `source` restart. With `$skiptoken` it returns only the NEXT rows: a `continuation`. Calling the second one a restart would make a caller replace rows with their remainder.
+ * Microsoft documents the token for a nested $expand with a page size; Dataverse also sends it for a single-level $expand on one record (observed live, DW-REL-010), so the shape of the query decides nothing.
  */
 export function relatedSource(context: ReadContext, parent: PageSpec, link: string, childCodec: RowCodec, status: number, owner: RelatedOwner): ExpandedPaging<unknown> {
   const url = relatedLink(context, link, status, parent.feature, owner);
   const spec: PageSpec = { ...parent, resourcePath: url.pathname, countRequested: false, codec: childCodec, mapRows: rowsMapper(childCodec) };
-  if (url.searchParams.has('$skiptoken') && /odata\.maxpagesize=\d/.test(parent.headers.Prefer ?? '') && nestedExpansion(parent.codec)) {
+  if (url.searchParams.has('$skiptoken')) {
     let started = false;
     let current: Page<unknown> | undefined;
     return Object.freeze({

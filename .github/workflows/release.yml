@@ -195,7 +195,7 @@ jobs:
     needs: build
     if: ${{ vars.RELEASE_ENABLED == 'true' && github.ref == 'refs/heads/main' && github.repository == 'moo3tazali/dataverse-weave-sdk' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     environment: npm-release
     permissions:
       contents: read
@@ -238,6 +238,10 @@ jobs:
             echo "::error::the dispatched commit does not match expected-sha" >&2
             exit 1
           fi
+          # Phase 1: submit both packages. npm publish answers when the registry has accepted the version, long before every reader can see it, so waiting for
+          # one package here would leave the other unpublished. A version is never published twice: npm refuses it, and phase 2 proves what is there.
+          VIEW_LIMITS=(--fetch-timeout=30000 --fetch-retries=1)
+          packages=()
           for tarball in dataverse-weave-[0-9]*.tgz dataverse-weave-codegen-*.tgz; do
             test -f "$tarball"
             PKG_JSON="$RUNNER_TEMP/publish-package.json"
@@ -245,75 +249,70 @@ jobs:
             name="$(node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).name' "$PKG_JSON")"
             version="$(node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).version' "$PKG_JSON")"
             local_integrity="sha512-$(openssl dgst -sha512 -binary "$tarball" | base64 -w0)"
-            set +e
-            remote_integrity="$(npm view "$name@$version" dist.integrity 2> "$RUNNER_TEMP/npm-view.err")"
-            view_status=$?
-            set -e
-            if [ "$view_status" -eq 0 ]; then
+            packages+=("$name $version $local_integrity")
+            for delay in 10 20 0; do
+              view_status=0
+              remote_integrity="$(npm view "$name@$version" dist.integrity "${VIEW_LIMITS[@]}" 2> "$RUNNER_TEMP/npm-view.err")" || view_status=$?
+              if grep -Eq 'E404' "$RUNNER_TEMP/npm-view.err" || [ "$view_status" -eq 0 ]; then break; fi
+              sleep "$delay"
+            done
+            if [ "$view_status" -ne 0 ] && ! grep -Eq 'E404' "$RUNNER_TEMP/npm-view.err"; then
+              echo "::error::npm view failed for $name@$version; nothing was published for it" >&2
+              cat "$RUNNER_TEMP/npm-view.err" >&2
+              exit 1
+            fi
+            if [ -n "$remote_integrity" ]; then
               if [ "$remote_integrity" != "$local_integrity" ]; then
                 echo "::error::$name@$version is already published with a different integrity" >&2
                 exit 1
               fi
-              set +e
-              tagged_version="$(npm view "$name" "dist-tags.$DIST_TAG" 2> "$RUNNER_TEMP/npm-tag.err")"
-              tag_status=$?
-              set -e
-              if [ "$tag_status" -ne 0 ] || [ "$tagged_version" != "$version" ]; then
-                echo "::error::$name@$version is published, but dist-tag $DIST_TAG does not point to it (it points to '${tagged_version:-nothing}')." >&2
-                echo "::error::Trusted publishing authorizes only npm publish, not npm dist-tag add. A maintainer must run, interactively with 2FA: npm dist-tag add $name@$version $DIST_TAG" >&2
-                exit 1
-              fi
-              echo "$name@$version is already published with the same integrity and dist-tag $DIST_TAG; nothing to do"
+              echo "$name@$version is already published with the same integrity; it is verified below, not published again"
               continue
             fi
-            if ! grep -Eq 'E404' "$RUNNER_TEMP/npm-view.err"; then
-              echo "::error::npm view failed for $name@$version" >&2
-              cat "$RUNNER_TEMP/npm-view.err" >&2
-              exit 1
+            publish_status=0
+            npm publish "./$tarball" --provenance --access public --tag "$DIST_TAG" 2> "$RUNNER_TEMP/npm-publish.err" || publish_status=$?
+            cat "$RUNNER_TEMP/npm-publish.err" >&2
+            if [ "$publish_status" -ne 0 ]; then
+              if ! grep -Eq 'EPUBLISHCONFLICT|previously published version' "$RUNNER_TEMP/npm-publish.err"; then
+                echo "::error::npm publish failed for $name@$version" >&2
+                exit 1
+              fi
+              echo "$name@$version was accepted by an earlier attempt and the registry view was stale; it is verified below, not published again"
             fi
-            npm publish "./$tarball" --provenance --access public --tag "$DIST_TAG"
-            published_integrity=""
-            verify_state="not-yet-visible"
-            verify_detail="no registry response observed yet"
-            for delay in 5 10 10 10 15 15 15 15 15 15 15 15 15 15 15 0; do
-              set +e
-              published_integrity="$(npm view "$name@$version" dist.integrity 2> "$RUNNER_TEMP/npm-verify.err")"
-              verify_status=$?
-              set -e
-              if [ "$verify_status" -ne 0 ] || [ -z "$published_integrity" ]; then
-                if grep -Eq 'E404|404 Not Found' "$RUNNER_TEMP/npm-verify.err" || [ "$verify_status" -eq 0 ]; then
-                  verify_state="not-yet-visible"
-                  verify_detail="$name@$version not yet visible on npm registry"
+          done
+          # Phase 2: verify both packages within one deadline. The registry serves package documents through a cache with a lifetime of 300 seconds, and the
+          # lookup in phase 1 can fill it with the document from before the publish, so the window must be several times longer than that.
+          VERIFY_SECONDS=900
+          deadline=$((SECONDS + VERIFY_SECONDS))
+          while true; do
+            pending=()
+            for package in "${packages[@]}"; do
+              read -r name version local_integrity <<< "$package"
+              published_integrity="$(npm view "$name@$version" dist.integrity "${VIEW_LIMITS[@]}" 2> "$RUNNER_TEMP/npm-verify.err")" || published_integrity=""
+              if [ -z "$published_integrity" ]; then
+                if grep -Eq 'E404' "$RUNNER_TEMP/npm-verify.err" || [ ! -s "$RUNNER_TEMP/npm-verify.err" ]; then
+                  pending+=("$name@$version: not-yet-visible")
                 else
-                  verify_state="transient-query-error"
-                  verify_detail="npm view failed transiently for $name@$version"
+                  pending+=("$name@$version: transient-query-error")
                 fi
               elif [ "$published_integrity" != "$local_integrity" ]; then
                 echo "::error::$name@$version is on the registry with an integrity that differs from the packed tarball (expected $local_integrity, observed $published_integrity)" >&2
                 exit 1
               else
-                set +e
-                published_tag="$(npm view "$name" "dist-tags.$DIST_TAG" 2> "$RUNNER_TEMP/npm-verify-tag.err")"
-                tag_verify_status=$?
-                set -e
-                if [ "$tag_verify_status" -ne 0 ]; then
-                  verify_state="transient-query-error"
-                  verify_detail="dist-tag query failed transiently for $name"
-                elif [ "$published_tag" != "$version" ]; then
-                  verify_state="dist-tag-mismatch"
-                  verify_detail="dist-tag $DIST_TAG currently points to '${published_tag:-nothing}' instead of '$version'"
-                else
-                  verify_state="verified"
-                  break
+                published_tag="$(npm view "$name" "dist-tags.$DIST_TAG" "${VIEW_LIMITS[@]}" 2> "$RUNNER_TEMP/npm-verify-tag.err")" || published_tag=""
+                if [ "$published_tag" != "$version" ]; then
+                  pending+=("$name@$version: dist-tag-mismatch ($DIST_TAG points to '${published_tag:-nothing}')")
                 fi
               fi
-              if [ "$delay" -gt 0 ]; then
-                echo "[publish-verify] $name@$version: $verify_state ($verify_detail); waiting ${delay}s..."
-                sleep "$delay"
-              fi
             done
-            if [ "$verify_state" != "verified" ]; then
-              echo "::error::$name@$version post-publish verification failed in state '$verify_state': $verify_detail" >&2
+            if [ "${#pending[@]}" -eq 0 ]; then break; fi
+            printf '[publish-verify] %s\n' "${pending[@]}"
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::error::post-publish verification did not finish within $VERIFY_SECONDS seconds: ${pending[*]}" >&2
+              echo "::error::Rerunning this failed job is safe once RELEASE_ENABLED is set again: a version that is already on the registry is verified and never published again." >&2
+              echo "::error::If a dist-tag stays wrong, a maintainer must run, interactively with 2FA: npm dist-tag add <name>@<version> $DIST_TAG (trusted publishing authorizes only npm publish)" >&2
               exit 1
             fi
+            sleep 15
           done
+          echo "both packages are on the registry with the certified integrity and dist-tag $DIST_TAG"

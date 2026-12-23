@@ -88,7 +88,7 @@ To remove a link to a record created in the same changeset, disassociate it afte
 
 The four supported forms and the rollback were verified against a live Dataverse test environment on a one-to-many relationship, by reading the committed link back. Many-to-many relationships use the same requests and are covered by synthetic protocol tests only.
 
-A changeset can mix `create`, `update`, `delete`, `associate` and `disassociate` for collection relationships. Each operation takes the options its ordinary counterpart takes: `ifMatch` on update and delete (see [concurrency and ETags](concurrency-etags.md)), `duplicateDetection: 'prevent'` on create and on update by `Guid` (see [duplicate detection](duplicate-detection.md)).
+A changeset can mix `create`, `update`, `delete`, `associate` and `disassociate` for collection relationships. Each operation takes the options its ordinary counterpart takes: `ifMatch` on update and delete (see [concurrency and ETags](concurrency-etags.md)), `duplicateDetection: 'prevent'` on create and on update by `Guid` (see [duplicate detection](duplicate-detection.md)), and `id` on create to [choose the identifier yourself](writing-data.md#choose-the-identifier-yourself). A create with an `id` can still be the target of `tx.ref`.
 
 <!-- snippet: examples/writes/batch.ts#atomic-mixed -->
 ```ts
@@ -149,8 +149,8 @@ export function createdIds(report: BatchReport) {
 
 Each operation has an `operationId` (its one-based position as a string), a zero-based `index`, an optional `groupId` (`'group-1'`, `'group-2'`, ...) and a `request` describing its kind and entity. Its `outcome` is one of:
 
-- `succeeded`, with either decoded data (a receipt, or a read result) or `resultStatus: 'unavailable'` when the write committed but the SDK could not map a receipt; that stays a success and is never reclassified as failed.
-- `failed`, with sanitized evidence (kind, code, HTTP status and OData code, never a message, URL or body).
+- `succeeded`, with either decoded data (a receipt, or a read result) or `resultStatus: 'unavailable'` when the write committed but the SDK could not map a receipt (for example a create whose response names another record than the `id` you gave); that stays a success and is never reclassified as failed.
+- `failed`, with sanitized evidence (kind, code, HTTP status and OData code, never a message, URL or body). Pass that `error` to [`getDuplicateKind`](errors.md#a-duplicate-or-a-stale-etag) to tell a duplicate from a stale ETag.
   A gateway answer (502 or 504) or a request timeout (408) to a write is not `failed`: it cannot prove the server did not run the operation, so the operation is `unknown` (a read that gets one is simply `failed`).
 - `rolled-back`, for the members of a changeset that failed as a whole: no effects of the group persisted.
 - `not-executed`, for operations after a stop or when the whole request provably never ran.

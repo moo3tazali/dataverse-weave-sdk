@@ -18,7 +18,7 @@ import { resolveAddress } from '../write/alternate-key.js';
 import { requireTable, requireVersionCondition } from '../write/admission.js';
 import { parseOptions } from '../write/conditions.js';
 import { serializePayload } from '../write/payload.js';
-import { createReceipt, deleteReceipt, entityIdHeader, expectStatus, updateReceipt } from '../write/receipts.js';
+import { createIdOf, createReceipt, deleteReceipt, entityIdHeader, expectStatus, updateReceipt } from '../write/receipts.js';
 import { contentId, issueHandle, issueReference, referenceResolver, resolveTargetReference, type GroupState, type TargetReference } from './content-id.js';
 import { mappingError } from '../read/errors.js';
 import { MAX_OPERATIONS, type WireOperation } from './mime-writer.js';
@@ -79,7 +79,7 @@ function refuseOptions(raw: unknown): void {
   return fail('BATCH_OPTION_INVALID', 'This operation takes no options inside a batch.');
 }
 
-const OPTION_KEYS: Readonly<Record<string, readonly string[]>> = { create: ['duplicateDetection'], update: ['ifMatch', 'duplicateDetection'], delete: ['ifMatch'], get: [], associate: [], disassociate: [] };
+const OPTION_KEYS: Readonly<Record<string, readonly string[]>> = { create: ['duplicateDetection', 'id'], update: ['ifMatch', 'duplicateDetection'], delete: ['ifMatch'], get: [], associate: [], disassociate: [] };
 /** Only the options an operation supports are accepted; version conditions and the duplicate header are then built by the one shared option parser. */
 function parseBatchOptions(kind: 'create' | 'update' | 'delete', raw: unknown): ReturnType<typeof parseOptions> {
   if (raw !== undefined) {
@@ -186,15 +186,16 @@ function stagers(staging: Staging, group: GroupState | undefined, groupOperation
     create(descriptorValue, input, options) {
       const descriptor = descriptorOf(context, descriptorValue);
       const parsed = parseBatchOptions('create', options);
+      const requested = createIdOf(descriptor, parsed.id);
       admit(descriptor, group !== undefined);
       let handle: object | undefined;
       place((ordinal) => {
-        const body = serializePayload(descriptor, input, { operation: 'create', ...(resolverFor(ordinal) ? { staged: resolverFor(ordinal) as never } : {}) });
+        const body = serializePayload(descriptor, input, { operation: 'create', ...(requested === undefined ? {} : { primaryId: requested }), ...(resolverFor(ordinal) ? { staged: resolverFor(ordinal) as never } : {}) });
         if (group !== undefined) handle = issueHandle(group, ordinal, descriptor.header.logicalName);
         return {
           kind: 'create', entity: descriptor.header.logicalName,
           wire: { method: 'POST', url: innerUrl(context, descriptor.header.entitySetName), headers: headersFor(context, { 'Content-Type': 'application/json;type=entry', ...parsed.headers }), bodyText: body, createsRecord: true },
-          map: (response) => { expectStatus(response, 'create'); return createReceipt(context.origin, descriptor, response); },
+          map: (response) => { expectStatus(response, 'create'); return createReceipt(context.origin, descriptor, response, requested); },
         };
       });
       return handle ?? operationHandle();

@@ -10,7 +10,7 @@ Because repeating a write that might have been applied can create a duplicate. T
 
 ### The call threw and I do not know whether the record was created. What now?
 
-Treat it as unknown, not as a failure to repeat. Look the record up by a business key (an [alternate key](alternate-keys.md) is ideal), and create only if it is not there. Catching the error and calling again is the one thing to avoid.
+Treat it as unknown, not as a failure to repeat. Look the record up by a business key (an [alternate key](alternate-keys.md) is ideal) or by an [identifier you chose](writing-data.md#choose-the-identifier-yourself), and create only if it is not there. Catching the error and calling again is the one thing to avoid.
 
 ### Can I make a write retry?
 

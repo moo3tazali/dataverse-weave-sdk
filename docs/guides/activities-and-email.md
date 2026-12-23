@@ -29,6 +29,7 @@ export async function sendWelcome(
     cc: [],
     bcc: [],
     regarding: { entity: 'account', id: accountId }, // an { entity, id } pair; ref(Account, accountId) builds the same thing
+    priority: 'high', // 'low', 'normal' or 'high'; left out, Dataverse applies its default
   });
   await draft.attach({ name: 'welcome.pdf', contentType: 'application/pdf', data: pdf });
   const receipt = await draft.send();
@@ -37,6 +38,8 @@ export async function sendWelcome(
 ```
 
 `create` persists a draft in one request (the email and its parties together) and returns an `EmailHandle` with the email's `id` and `recordRef`. `attach` adds an attachment to that draft. `send` runs the bound `SendEmail` action and returns a `SendEmailReceipt`.
+
+`priority` is optional and becomes the email's importance (`prioritycode`). Without it the request carries no priority at all, and any other value is `ACTIVITY_INPUT_INVALID` before anything is sent. `sendFromTemplate` takes no priority. `create(input, { id })` gives the draft an [identifier you chose](writing-data.md#choose-the-identifier-yourself), so a draft whose create answer was lost can be found again with that id.
 
 A party list is an array of references such as `ref(Contact, contactId)`. A bare `Guid` is not a recipient, and neither is an email address. The sender (`from`) is the one exception: it holds **exactly one** entry (an empty list and two senders are both rejected before anything is sent, `ACTIVITY_PARTY_INVALID`; the type is a one-element tuple, so write `from: [sender]` or `as const`), and that entry may be a **plain systemuser id**: any GUID string, or an id already branded `Guid<'systemuser'>`. A plain id is read as a systemuser in this role only, and only when the generated email facet lists `systemuser` for the sender role (`ACTIVITY_PARTY_TARGET_UNSUPPORTED` otherwise); an id branded for another table (`Guid<'contact'>`) does not compile. Its syntax is checked before sending (`ACTIVITY_REFERENCE_INVALID`), which does not prove that the record exists or is a systemuser; the platform answers that. A queue sender is explicit, `from: [ref('queue', queueId)]`, and is legal only where the metadata lists queue for the sender role. Everywhere else a bare string is never read as a systemuser; `to`, `cc` and `bcc` may be empty, because the platform, not the SDK, decides at send time whether a draft is sendable. **Which tables may take each role is not a built-in list.** It is the email facet of your generated schema (`schema.facets.activities.email`), produced from the environment's metadata: the editor lists exactly those tables, the runtime checks again, and the bind navigation for every party and for `regarding` is the one the metadata names. In a standard environment the sender is a user (plain id) or a queue (explicit reference) and recipients are accounts, contacts, equipment, leads, queues or users; a team is never an ActivityParty target. A schema generated without the email table has no facet, and the module then refuses with `SCHEMA_FACT_MISSING` (`not-submitted`, before authentication) instead of guessing "any table". `regarding` is an `{ entity, id }` pair of a table the facet lists (`ACTIVITY_REGARDING_INELIGIBLE` otherwise, `ACTIVITY_REGARDING_UNKNOWN` for a table the schema does not register); no `ref()` is required.
 
@@ -146,7 +149,7 @@ A create or attach response that cannot be mapped (for example one without an id
 
 ## Verification status
 
-The email deep insert of parties, attachment creation, the bound `SendEmail` action and `SendEmailFromTemplate` follow Microsoft's documentation and are verified against synthetic protocol tests. They have not yet been certified against a live Dataverse environment.
+Creating a draft with `from` and `to` parties, with each `priority` value and with a chosen `id`, was checked against a live non-production Dataverse environment for `0.1.0-beta.5`. No email was sent. Attachment creation, the bound `SendEmail` action and `SendEmailFromTemplate` follow Microsoft's documentation and are verified against synthetic protocol tests only.
 
 ## Platform references
 

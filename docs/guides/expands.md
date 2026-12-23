@@ -52,7 +52,7 @@ export async function accountsWithContacts(client: DataverseClient<Schema>) {
 }
 ```
 
-Treat `items` as what Dataverse returned, not as the whole set. A collection can be partial.
+Treat `items` as what Dataverse returned, not as the whole set. A collection can be partial; [`readAll()`](#read-every-related-record) reads all of it.
 
 ## Nesting
 
@@ -73,34 +73,41 @@ export async function contactsWithTheirParentAccount(client: DataverseClient<Sch
 
 ## Is the collection complete?
 
-`completeness` has three values in the type: `'unverified'`, `'more'` and `'complete'`. `'more'` means the service attached a link to the rest of the related collection. `'unverified'` means no link was returned, and the SDK declines to say the set is whole, because Dataverse does not promise that either. In the shipped runtime, `'complete'` is declared in the type but never produced (the type is `ExpandedCollection`; the mapper only ever returns the other two). Do not write code that waits for it. The public API contract allows `'complete'` and `'continuation'` only where a response proves them; changing that is a public API contract change.
+Not necessarily, and the response alone often cannot tell you. `completeness` has three values in the type: `'unverified'`, `'more'` and `'complete'`. `'more'` means the service attached a link to the rest of the related collection, or to all of it. `'unverified'` means no link was returned, and the SDK declines to say the set is whole, because Dataverse does not promise that either. In the shipped runtime, `'complete'` is declared in the type but never produced. Do not write code that waits for it. The public API contract allows `'complete'` only where a response proves it; changing that is a public API contract change.
 
-`paging` follows the same pattern. Every related link is checked before it is kept: it must name exactly the expanded collection of its own parent row on your organization (`accounts(<id>)/<navigation>`), carry only the query options the SDK itself produces plus the service's skip token, and stay on the validated origin; anything else, such as another resource of the same API, another row, a foreign origin or a `sql=` option, fails the read with `CONTINUATION_INVALID` and is never requested. The `'source'` kind carries a `restart()` that opens the related collection as a fresh query (Dataverse's link for a single-level expansion is the filtered collection and carries no paging information). The `'continuation'` kind is produced only when the service proved it: the query has a nested expansion, a page size was requested and the link carries a skip token. Its `next()` then returns the **next** rows of the related collection, and each further call advances until it resolves `undefined`. The `'none'` kind means there is nothing to follow.
+### Read every related record
 
-Restarting a `'source'` is a new query, not a continuation of the root page. It repeats the rows you already hold, so use the restarted pages instead of appending them to `items`. The pages of a `'continuation'` are the opposite: they extend `items`.
+When you need the whole set, call `readAll()` on the collection.
 
 <!-- snippet: examples/reads/expands.ts#expand-completeness -->
 ```ts
-import type { ExpandedCollection, Page } from 'dataverse-weave';
-export async function allRelatedItems<Item>(related: ExpandedCollection<Item>): Promise<readonly Item[]> {
-  if (related.paging.kind === 'none') return related.items; // no link: the SDK cannot claim more exists, and cannot claim it does not
-  if (related.paging.kind === 'continuation') {
-    // The service proved a true continuation (nested expansion, page size, skip token): the pages are the NEXT rows, so they extend related.items.
-    const rest: Item[] = [...related.items];
-    for (let page = await related.paging.next(); page !== undefined; page = await related.paging.next()) rest.push(...page.items);
-    return rest;
+export async function everyContactOf(client: DataverseClient<Schema>, signal: AbortSignal) {
+  const page = await client.entity(Account).query((q) =>
+    q.select('name').expand('contact_customer_accounts', (c) => c.select('fullname').orderBy('fullname'), { as: 'contacts' }));
+  const result: { readonly account: string | null; readonly contacts: readonly (string | null)[] }[] = [];
+  for (const row of page.items) {
+    // One extra read per account, for the whole set. It never returns a part of it: a limit, a failure or an abort rejects.
+    const contacts = await row.contacts.readAll({ signal, maxItems: 5_000 });
+    result.push({ account: row.name, contacts: contacts.map((contact) => contact.fullname) });
   }
-  // The service returned a link to the related collection. Restarting it is a fresh query, not a continuation of the root page,
-  // and it repeats the rows already held, so the restarted pages replace related.items instead of extending it.
-  const items: Item[] = [];
-  let page: Page<Item> | undefined = await related.paging.restart();
-  while (page !== undefined) {
-    items.push(...page.items);
-    page = await page.next();
-  }
-  return items;
+  return result;
 }
 ```
+
+`readAll` runs a new query of that row's relationship, with the same fields, filter, order and nested expansions as the expansion, and follows it to the last page. It ignores `items`, so the answer is right whatever `completeness` says and no row is counted twice.
+
+- **All or nothing.** Reaching `maxItems` or `maxPages` while more rows remain rejects with `ITERATION_LIMIT_EXCEEDED`. A failed page or an abort rejects with that error. You never get a part of the set that looks like all of it. The limits count the rows and pages received, so leave some room above the size you expect.
+- **Options.** The options are those of [`iterate`](paging.md): `signal`, `maxPages`, `maxItems`, and per page `timeoutMs`, `maxResponseBytes` and `retry`.
+- **Cost.** Every call is at least one request, so call it for the rows that need it. To read the related rows of many parents, it is cheaper to query the related table and filter on its lookup.
+- **Timing.** The rows are read when you call it. They can differ from `items` if the data changed in between, and a set that changes during the read has no single snapshot.
+
+### Follow the link yourself
+
+`paging` exposes the link the service returned, for when you want the related rows page by page. Every link is checked before it is kept: it must name exactly the expanded collection of its own parent row on your organization (`accounts(<id>)/<navigation>`), carry only the query options the SDK itself produces plus the service's skip token, and stay on the validated origin; anything else, such as another resource of the same API, another row, a foreign origin or a `sql=` option, fails the read with `CONTINUATION_INVALID` and is never requested. The link itself decides the kind:
+
+- `'continuation'`: the link carries a skip token, so it resumes after `items`. `next()` returns the **next** rows, each further call advances, and it resolves `undefined` at the end. These pages extend `items`.
+- `'source'`: the link carries no skip token. It is the filtered collection from the start, so `restart()` repeats the rows you already hold. Use its pages instead of `items`, never in addition to them. This is what Dataverse sends for a single-level expansion of a list, even when a parent has few related rows or none.
+- `'none'`: the service returned no link. There is nothing to follow, which is not proof that `items` is everything.
 
 ## Failure and recovery
 
@@ -136,7 +143,7 @@ export function rejectedByTheCompiler(client: DataverseClient<Schema>) {
 
 The same example shows what the compiler rejects: a filter on a single-valued expansion, paging controls inside an expansion, and a relationship that does not exist. Paging, count and `top` belong to the root query. Inside an expansion, only the options the service supports are offered.
 
-Two kinds of problem look similar but are not. An expansion whose column the service did not return is a mapping error (`kind: 'mapping'`), because the response contradicts the request; see [schema drift](schema-drift.md). A related collection that comes back shorter than expected is not an error at all: check `completeness` and, if there is a link, follow it.
+Two kinds of problem look similar but are not. An expansion whose column the service did not return is a mapping error (`kind: 'mapping'`), because the response contradicts the request; see [schema drift](schema-drift.md). A related collection that comes back shorter than expected is not an error at all: if you need all of it, use `readAll()`.
 
 ## Lookups that are not expandable
 

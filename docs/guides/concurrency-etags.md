@@ -105,7 +105,7 @@ Formatted values are on by default and, like expansions and lookup annotations, 
 
 ## Failure and recovery
 
-A failed version check is `kind: 'concurrency'`, `code: 'PRECONDITION_FAILED'`, `status: 412`, `outcome: 'failed'`. Nothing was written. The error never carries the current row, and the SDK never retries it: retrying the same stale condition cannot succeed.
+A failed version check is `kind: 'concurrency'`, `code: 'PRECONDITION_FAILED'`, `status: 412`, `outcome: 'failed'`. Nothing was written. The error never carries the current row, and the SDK never retries it: retrying the same stale condition cannot succeed. A create that collides with an existing record is also a 412 of this kind; [`getDuplicateKind`](errors.md#a-duplicate-or-a-stale-etag) returns `undefined` for a stale ETag and names the collision otherwise.
 
 Your code decides what a conflict means: reload and merge, overwrite on purpose by reading a fresh ETag, or ask a person. The example below reloads and decides again, at most three times.
 

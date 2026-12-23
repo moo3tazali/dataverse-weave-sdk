@@ -6,11 +6,11 @@ import { LosslessNumber } from 'lossless-json';
 import { isPlainRecord } from '../internal/plain-record.js';
 import { decimal, int64, type Etag, type ErrorFeature, type UnscopedGuid } from '../index.js';
 import { isDateOnlyText, isInstantText, isWallClockText } from '../internal/temporal.js';
-import type { RowCodec, SelectedField } from './compile.js';
+import type { ExpansionCodec, RowCodec, SelectedField } from './compile.js';
 import type { FieldView } from './descriptor.js';
 import { mappingError, RESERVED_KEYS, SAFE_IDENTIFIER } from './errors.js';
 import { canonicalDecimalFromToken, GUID } from './literal.js';
-import type { ExpandedPaging } from './types.js';
+import type { ExpandedPaging, IterateOptions } from './types.js';
 
 export const ANNOTATION = Object.freeze({
   formatted: '@OData.Community.Display.V1.FormattedValue',
@@ -32,6 +32,8 @@ export interface MapContext {
   readonly feature?: ErrorFeature;
   /** Builds the paging evidence of an expanded collection from a validated related-source link. */
   readonly relatedPaging?: (link: string, codec: RowCodec, owner: RelatedOwner) => ExpandedPaging<unknown>;
+  /** Reads the whole related collection again as its own query. Every read that can expand supplies it. */
+  readonly readRelated?: (expansion: ExpansionCodec, owner: RelatedOwner, options: IterateOptions | undefined) => Promise<readonly unknown[]>;
 }
 
 const MAX_MULTI_VALUES = 150;
@@ -181,12 +183,12 @@ function decodeMultiChoice(field: FieldView, value: unknown, ctx: MapContext, pa
 }
 
 /** Decodes one selected field (scalar or lookup) from a raw row. */
-export function decodeSelected(item: SelectedField, raw: Raw, ctx: MapContext, path: readonly string[]): unknown {
+export function decodeSelected(item: Omit<SelectedField, 'display'>, raw: Raw, ctx: MapContext, path: readonly string[]): unknown {
   const value = raw[item.wire];
   return item.field.kind === 'lookup' ? decodeLookup(item, raw, value, ctx, path) : decodeScalar(item.field, value, ctx, path);
 }
 
-function decodeLookup(item: SelectedField, raw: Raw, value: unknown, ctx: MapContext, path: readonly string[]): unknown {
+function decodeLookup(item: Omit<SelectedField, 'display'>, raw: Raw, value: unknown, ctx: MapContext, path: readonly string[]): unknown {
   if (value === null) return null;
   if (typeof value !== 'string' || !GUID.test(value)) return invalidFieldType('Expected a lookup GUID.', ctx, path);
   const id = value.toLowerCase();
@@ -219,12 +221,12 @@ export function mapRow(codec: RowCodec, raw: unknown, ctx: MapContext, path: rea
     const fieldPath = [...path, item.key];
     if (!Object.hasOwn(raw, item.wire)) return fail('MAPPING_FIELD_MISSING', 'A selected field is missing from the response.', ctx, fieldPath);
     row[item.key] = decodeSelected(item, raw, ctx, fieldPath);
-    const display = raw[`${item.wire}${ANNOTATION.formatted}`];
+    const display = raw[item.display];
     if (typeof display === 'string') formatted[item.key] = display;
   }
   for (const expansion of codec.expansions) {
     if (RESERVED_KEYS.has(expansion.as)) return fail('MAPPING_ALIAS_RESERVED', 'The expansion alias is reserved.', ctx, [...path, expansion.as]);
-    row[expansion.as] = mapExpansion(expansion.navigation, expansion.collection, expansion.codec, raw, ctx, [...path, expansion.as], { set: header.entitySetName, id: rawId });
+    row[expansion.as] = mapExpansion(expansion, raw, ctx, [...path, expansion.as], { set: header.entitySetName, id: rawId, navigation: expansion.navigation });
   }
   const etag = raw[ANNOTATION.etag];
   if (etag !== undefined && typeof etag !== 'string') return invalidFieldType('The ETag annotation is invalid.', ctx, [...path, '$meta']);
@@ -236,10 +238,11 @@ export function mapRow(codec: RowCodec, raw: unknown, ctx: MapContext, path: rea
   return row;
 }
 
-function mapExpansion(navigation: string, collection: boolean, codec: RowCodec, raw: Raw, ctx: MapContext, path: readonly string[], owner: Omit<RelatedOwner, 'navigation'>): unknown {
+function mapExpansion(expansion: ExpansionCodec, raw: Raw, ctx: MapContext, path: readonly string[], owner: RelatedOwner): unknown {
+  const { navigation, codec } = expansion;
   if (!Object.hasOwn(raw, navigation)) return fail('MAPPING_EXPANSION_MISSING', 'An expanded relationship is missing from the response.', ctx, path);
   const value = raw[navigation];
-  if (!collection) {
+  if (!expansion.collection) {
     if (value === null) return null;
     if (Array.isArray(value)) return fail('MAPPING_EXPANSION_CARDINALITY', 'A single-valued expansion returned a collection.', ctx, path);
     return mapRow(codec, value, ctx, path);
@@ -247,8 +250,11 @@ function mapExpansion(navigation: string, collection: boolean, codec: RowCodec, 
   if (!Array.isArray(value)) return fail('MAPPING_EXPANSION_CARDINALITY', 'A collection expansion did not return an array.', ctx, path);
   const items = value.map((entry, index) => mapRow(codec, entry, ctx, [...path, String(index)]));
   const link = raw[`${navigation}${ANNOTATION.nextLink}`];
-  if (typeof link === 'string' && ctx.relatedPaging) {
-    return Object.freeze({ items: Object.freeze(items), completeness: 'more' as const, paging: ctx.relatedPaging(link, codec, { ...owner, navigation }) });
-  }
-  return Object.freeze({ items: Object.freeze(items), completeness: 'unverified' as const, paging: Object.freeze({ kind: 'none' as const }) });
+  const linked = typeof link === 'string' && ctx.relatedPaging;
+  // `readAll` is not enumerable, so a row stays plain data for structuredClone, equality checks and serializers.
+  return Object.freeze(Object.defineProperty({
+    items: Object.freeze(items),
+    completeness: linked ? 'more' : 'unverified',
+    paging: linked ? linked(link, codec, owner) : Object.freeze({ kind: 'none' }),
+  }, 'readAll', { value: async (options?: IterateOptions) => ctx.readRelated!(expansion, owner, options) }));
 }

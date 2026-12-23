@@ -88,8 +88,17 @@ type NoReturn = {
 type WithReturn<Descriptor, Shape extends object> = { readonly return: ReturnProjection<Descriptor, Shape> };
 /**
  * Options of `create`: the mutation options without `ifMatch` (a create has no version to check), plus `duplicateDetection: 'prevent'` to ask Dataverse to run duplicate detection (a match fails with `DUPLICATE_DETECTED`). A `return` projection is accepted by the overload that returns a row.
+ * `create` also takes `id`, typed to its entity, which this type leaves out because it does not know the entity.
  */
 export type CreateOptions = Omit<MutationOptions, 'ifMatch'> & DuplicateDetectionOptions;
+/** The identifier option of a create. It is apart from `CreateOptions` so that a variable of that type still fits every entity. */
+export type CreateId<Entity extends string> = {
+  /**
+   * Caller-assigned identifier of the new record (a GUID, lower-cased before sending). Omitted, Dataverse assigns it.
+   * It is validated before sending (`ADDRESS_INVALID`), and the identifier the response returns must match it (`MUTATION_IDENTITY_INVALID`).
+   */
+  readonly id?: Guid<Entity>;
+};
 /**
  * Options of `update` by `Guid`: the mutation options plus `duplicateDetection: 'prevent'`. Without `ifMatch` the update sends `If-Match: *` so it cannot create a missing record. A `return` projection is accepted by the overload that returns a row.
  */
@@ -392,14 +401,14 @@ export interface EntityWrites<Descriptor, Schema = unknown> {
    * @returns A `CreateReceipt` with the new record's id and reference.
    * @throws A `query` error (`PAYLOAD_INVALID`, `PAYLOAD_FIELD_UNKNOWN`, `PAYLOAD_FIELD_READONLY`, `PAYLOAD_FIELD_BINARY`, `PAYLOAD_REQUIRED_MISSING`, `PAYLOAD_VALUE_INVALID`, `PAYLOAD_NULL_NOT_ALLOWED`) before sending; an `http` error with code `DUPLICATE_DETECTED` when duplicate detection matched; a `mapping` error `MISSING_ENTITY_ID` when the response does not identify the record.
    */
-  create<Input extends CreateOf<Descriptor>>(input: Input & ExactKeys<Input, CreateOf<Descriptor>>, options?: CreateOptions & NoReturn): Promise<CreateReceipt<NameOf<Descriptor>>>;
+  create<Input extends CreateOf<Descriptor>>(input: Input & ExactKeys<Input, CreateOf<Descriptor>>, options?: CreateOptions & CreateId<NameOf<Descriptor>> & NoReturn): Promise<CreateReceipt<NameOf<Descriptor>>>;
   /**
    * Creates a record and reads it back in the same request (`Prefer: return=representation`).
    * @param input - Create-valid fields only.
    * @param options - Mutation options with a required `return` projection callback (scalar fields only).
    * @returns The projected row (`id`, the selected fields and `$meta`).
    */
-  create<Input extends CreateOf<Descriptor>, Shape extends object>(input: Input & ExactKeys<Input, CreateOf<Descriptor>>, options: CreateOptions & WithReturn<Descriptor, Shape>): Promise<RowOf<Descriptor, Shape, {}>>;
+  create<Input extends CreateOf<Descriptor>, Shape extends object>(input: Input & ExactKeys<Input, CreateOf<Descriptor>>, options: CreateOptions & CreateId<NameOf<Descriptor>> & WithReturn<Descriptor, Shape>): Promise<RowOf<Descriptor, Shape, {}>>;
   /**
    * Updates the listed fields of a record by identifier. Fields you omit (or set to `undefined`) are not sent. Without `ifMatch` the request carries `If-Match: *`, so it fails rather than creating a missing record.
    * @param address - Identifier of the record.

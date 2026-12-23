@@ -1,6 +1,6 @@
 # dataverse-weave
 
-> A typed, tree-shakeable TypeScript client for the Microsoft Dataverse Web API with exact numerics, unknown-outcome-aware writes, batch, FetchXML, Search, SQL, saved views, operations, email, and a typed model-driven form (XRM) layer. Public Beta `0.1.0-beta.4` is available under `next`. Install with `npm install dataverse-weave@next` and `npm install --save-dev dataverse-weave-codegen@next`. This file only points at the canonical guides; the guides are the source of truth.
+> A typed, tree-shakeable TypeScript client for the Microsoft Dataverse Web API with exact numerics, unknown-outcome-aware writes, batch, FetchXML, Search, SQL, saved views, operations, email, and a typed model-driven form (XRM) layer. Public Beta `0.1.0-beta.5` is available under `next`. Install with `npm install dataverse-weave@next` and `npm install --save-dev dataverse-weave-codegen@next`. This file only points at the canonical guides; the guides are the source of truth.
 
 Entry points (import only these): dataverse-weave, dataverse-weave/node, dataverse-weave/query, dataverse-weave/batch, dataverse-weave/fetchxml, dataverse-weave/operations, dataverse-weave/testing, dataverse-weave/xrm, dataverse-weave/testing/xrm. Public declarations: api/*.api.md.
 Generated entry points (in `./dataverse.generated/`): `server.js` (Node.js/NestJS default: `createClient()` reads `DATAVERSE_CONNECTION`), `client.js` / `index.js` (browsers, Dataverse Web Resources `{ kind: 'session' }`, Vite dev proxy, standalone SPAs, or explicit `{ url, auth }`), `xrm.js` (model-driven forms).
@@ -30,8 +30,8 @@ Generated entry points (in `./dataverse.generated/`): `server.js` (Node.js/NestJ
 
 - [Reading data](docs/guides/reading-data.md)
 - [The query builder](docs/guides/query-dsl.md)
-- [Filters](docs/guides/filters.md): operators, Dataverse query functions, how `f.not(...)` around a function is rewritten
-- [Expanding related records](docs/guides/expands.md)
+- [Filters](docs/guides/filters.md): operators, lists inside `any`/`all`, Dataverse query functions, how `f.not(...)` around a function is rewritten
+- [Expanding related records](docs/guides/expands.md): nested reads, and `readAll()` for every related record
 - [Paging and counts](docs/guides/paging.md)
 - [Aggregates](docs/guides/aggregates.md)
 - [Relevance Search](docs/guides/search.md)
@@ -42,7 +42,7 @@ Generated entry points (in `./dataverse.generated/`): `server.js` (Node.js/NestJ
 
 ## Writing data
 
-- [Writing data: create, update and delete](docs/guides/writing-data.md)
+- [Writing data: create, update and delete](docs/guides/writing-data.md): including `create(input, { id })` for an identifier you choose
 - [Alternate keys and upsert](docs/guides/alternate-keys.md)
 - [Concurrency and ETags](docs/guides/concurrency-etags.md)
 - [Duplicate detection](docs/guides/duplicate-detection.md)
@@ -56,7 +56,7 @@ Generated entry points (in `./dataverse.generated/`): `server.js` (Node.js/NestJ
 
 ## Correctness and operations
 
-- [Errors and outcomes](docs/guides/errors.md): `getServerErrorDetails` and `getTransportErrorCause` are explicit untrusted diagnostic accessors; apply an application disclosure policy
+- [Errors and outcomes](docs/guides/errors.md): `getDuplicateKind` tells a duplicate from a stale ETag; `getServerErrorDetails` and `getTransportErrorCause` are explicit untrusted diagnostic accessors; apply an application disclosure policy
 - [Retry](docs/guides/retry.md)
 - [Cancellation and timeouts](docs/guides/cancellation.md)
 - [Exact numerics: decimal, money and int64](docs/guides/exact-numerics.md)

@@ -10,7 +10,7 @@ import { asDescriptor, registryOf, type DescriptorView, type Registry } from './
 import { queryError } from './errors.js';
 import { sharedOptions, validateExecutionOptions } from './execution.js';
 import { mapRow } from './mapping.js';
-import { buildPage, fetchPage, iteratePages, relatedSource, rowsMapper, transportOf, WEB_API_ROOT, type PageSpec } from './paging.js';
+import { buildPage, fetchPage, iteratePages, rowContext, rowsMapper, transportOf, WEB_API_ROOT, type PageSpec } from './paging.js';
 import { planOfDefinition, QueryBuilderImpl, type QueryPlan } from './plan.js';
 import type { ExecutionOptions, Page } from './types.js';
 
@@ -184,12 +184,8 @@ export async function getAt(context: ReadContext, descriptor: DescriptorView, re
     return Object.freeze({ kind: 'not-modified' as const, ...(typeof header === 'string' && header.length > 0 ? { etag: header } : {}) });
   }
   if (response.body === undefined) throw new DataverseError('The response has no entity body.', { kind: 'mapping', feature: 'odata', code: 'RESPONSE_SHAPE_INVALID', outcome: 'succeeded', status: response.status });
-  const spec: PageSpec = { resourcePath: '', headers: {}, feature: 'odata', countRequested: false, formatted, mapRows: rowsMapper(compiled.codec), codec: compiled.codec };
-  const row = mapRow(compiled.codec, response.body, {
-    status: response.status,
-    ...(response.requestId === undefined ? {} : { requestId: response.requestId }),
-    relatedPaging: (link, childCodec, owner) => relatedSource(context, spec, link, childCodec, response.status, owner),
-  });
+  const spec: PageSpec = { resourcePath: '', headers: prefer === undefined ? {} : { Prefer: prefer }, feature: 'odata', countRequested: false, formatted, mapRows: rowsMapper(compiled.codec), codec: compiled.codec };
+  const row = mapRow(compiled.codec, response.body, rowContext(context, spec, response));
   return etag === undefined ? row : Object.freeze({ kind: 'found' as const, row });
 }
 
