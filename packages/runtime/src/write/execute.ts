@@ -4,7 +4,7 @@ import { copyServerError, hasServerCode } from '../internal/server-evidence.js';
  * same bounded attempt/deadline budget as reads applies. A replay never hides that an earlier attempt may have committed, and
  * recognized duplicate rejections and gateway statuses are classified here, once, for every mutation.
  */
-import { DataverseError, isDataverseError } from '../index.js';
+import { DataverseError, isDataverseError } from '../base.js';
 import type { ReadResponse, WriteContext, WriteRequest } from '../internal/read-context.js';
 import { isAcquisitionFailure } from '../internal/request.js';
 import { delayAfterFailure, pause } from '../retry/delay.js';

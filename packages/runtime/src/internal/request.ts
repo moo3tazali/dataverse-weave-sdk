@@ -11,8 +11,8 @@ import {
   type HttpTransport,
   type TransportFailure,
   isDataverseError,
-} from '../index.js';
-import type { RawRequest, RawResponse } from '../client.js';
+} from '../base.js';
+import type { RawRequest, RawResponse } from '../client-core.js';
 import type { HttpRequest, HttpResponse } from '../transport.js';
 import { validateFinalUrl } from '../protocol/url.js';
 import { callerHeaders } from '../protocol/caller.js';

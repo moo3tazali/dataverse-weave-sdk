@@ -7,8 +7,8 @@ import { isPlainRecord } from '../internal/plain-record.js';
  * means "not established" (unknown). It is never treated as supported, as `false` or as a default. The validation lives here, not in `createSchema`, because every reader sits in a lazily loaded
  * module: the root bundle (a frozen size budget) pays nothing for facts it never reads.
  */
-import type { TableProfile } from '../index.js';
-import { DataverseError } from '../index.js';
+import type { TableProfile } from '../base.js';
+import { DataverseError } from '../base.js';
 import { schemaInvalid } from './validate.js';
 
 const INTEGER_TEXT = /^-?(?:0|[1-9]\d*)$/;

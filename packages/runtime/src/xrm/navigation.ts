@@ -4,21 +4,15 @@
  * and openForm/navigateTo are promises). Navigation is host navigation: nothing here performs a Dataverse request.
  */
 import { call, callAsync, isObject, part, read } from './host.js';
-import { xrmError, invalidArgument, invalidResult } from './errors.js';
-import { entityShape } from './descriptor.js';
-import { guidOf, hostGuid, isText, onlyKeys, refOf, safeKey } from './values.js';
+import { invalidArgument as bad, invalidResult } from './errors.js';
+import { openHostUrl } from './open-url.js';
+import { registered } from './descriptor.js';
+import { defined, guidOf, hostGuid, isInteger, isNumber, isRecord, isText, optionalNumber, record, refOf, safeKey } from './values.js';
 
 type Rec = Readonly<Record<string, unknown>>;
-const bad = (operation: string) => invalidArgument(operation);
-const URL_SCHEMES = new Set(['http:', 'https:', 'mailto:', 'tel:']);
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 const MAX_FILE_CHARS = 48 * 1024 * 1024;
 
-function record(value: unknown, allowed: readonly string[], operation: string): Rec {
-  if (!isObject(value) || Array.isArray(value) || typeof value === 'function') throw bad(operation);
-  onlyKeys(value, allowed, operation);
-  return value as Rec;
-}
 function optionalText(value: unknown, operation: string, max = 4_096): string | undefined {
   if (value === undefined) return undefined;
   if (!isText(value, max)) throw bad(operation);
@@ -30,17 +24,10 @@ function optionalGuid(value: unknown, operation: string): string | undefined {
   if (id === undefined) throw bad(operation);
   return id;
 }
-function optionalNumber(value: unknown, operation: string): number | undefined {
-  if (value === undefined) return undefined;
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) throw bad(operation);
-  return value;
-}
-const defined = (entries: Readonly<Record<string, unknown>>): Record<string, unknown> => Object.fromEntries(Object.entries(entries).filter(([, value]) => value !== undefined));
-
 /** Native `data` / form parameters: a bounded flat map of primitives; prototype keys are refused. */
 function parameters(value: unknown, operation: string): Record<string, unknown> | undefined {
   if (value === undefined) return undefined;
-  if (!isObject(value) || Array.isArray(value)) throw bad(operation);
+  if (!isRecord(value)) throw bad(operation);
   const keys = Object.keys(value);
   if (keys.length > 100) throw bad(operation);
   const out: Record<string, unknown> = {};
@@ -59,20 +46,13 @@ function lookupValue(value: unknown, operation: string): Rec {
   return { entityType: given.entity, id: hostGuid(id) };
 }
 
-function registered(entities: Rec, descriptor: unknown, operation: string): string {
-  const entity = entityShape(descriptor);
-  const name = entity.header.logicalName;
-  if (entities[name] !== descriptor) throw xrmError('FORM_SCHEMA_MISMATCH', operation);
-  return name;
-}
-
 function navigationOptions(value: unknown, operation: string): Rec | undefined {
   if (value === undefined) return undefined;
   const given = record(value, ['target', 'position', 'width', 'height', 'title'], operation);
   const size = (entry: unknown) => {
-    if (entry === undefined || (typeof entry === 'number' && Number.isFinite(entry) && entry > 0)) return entry;
+    if (entry === undefined || (isNumber(entry) && entry > 0)) return entry;
     const sized = record(entry, ['value', 'unit'], operation);
-    if (typeof sized.value !== 'number' || !Number.isFinite(sized.value) || sized.value <= 0 || (sized.unit !== '%' && sized.unit !== 'px')) throw bad(operation);
+    if (!isNumber(sized.value) || sized.value <= 0 || (sized.unit !== '%' && sized.unit !== 'px')) throw bad(operation);
     return { value: sized.value, unit: sized.unit };
   };
   if ((given.target !== 1 && given.target !== 2) || (given.position !== undefined && given.position !== 1 && given.position !== 2)) throw bad(operation);
@@ -80,7 +60,7 @@ function navigationOptions(value: unknown, operation: string): Rec | undefined {
 }
 
 export function pageInput(entities: Rec, page: unknown, operation: string): Rec {
-  if (!isObject(page) || Array.isArray(page)) throw bad(operation);
+  if (!isRecord(page)) throw bad(operation);
   switch ((page as Rec).pageType) {
     case 'entityrecord': {
       const given = record(page, ['pageType', 'entity', 'id', 'formId', 'tabName', 'data'], operation);
@@ -114,11 +94,6 @@ export function navigateWith(entities: Rec, page: unknown, options: unknown, sig
 
 export function createNavigation(host: object, entities: Rec): Rec {
   const navigation = () => part(host, 'Navigation');
-  const dialogSize = (value: unknown, operation: string): Rec | undefined => {
-    if (value === undefined) return undefined;
-    const given = record(value, ['height', 'width'], operation);
-    return defined({ height: optionalNumber(given.height, operation), width: optionalNumber(given.width, operation) });
-  };
   return Object.freeze({
     async openForm(entity: unknown, options?: unknown): Promise<Rec> {
       const operation = 'navigation.openForm';
@@ -142,14 +117,7 @@ export function createNavigation(host: object, entities: Rec): Rec {
     },
     navigateTo: (page: unknown, options?: unknown) => navigateWith(entities, page, options, undefined, navigation(), 'navigateTo', 'navigation.navigateTo'),
     openUrl(url: unknown, options?: unknown): void {
-      const operation = 'navigation.openUrl';
-      let protocol: string | undefined;
-      if (isText(url, 8_192) && !/[\u0000-\u001f\u007f\s]/.test(url)) {
-        try { protocol = new URL(url).protocol; } catch { protocol = url.startsWith('/') && !url.startsWith('//') ? 'http:' : undefined; }
-      }
-      if (protocol === undefined || !URL_SCHEMES.has(protocol)) throw bad(operation);
-      const size = dialogSize(options, operation);
-      call(navigation(), 'openUrl', url, ...(size === undefined ? [] : [size]));
+      openHostUrl(host, url, options);
     },
     openWebResource(name: unknown, params?: unknown, options?: unknown): void {
       const operation = 'navigation.openWebResource';
@@ -189,7 +157,7 @@ export function createNavigation(host: object, entities: Rec): Rec {
     async error(input: unknown): Promise<void> {
       const operation = 'navigation.error';
       const given = record(input, ['message', 'details', 'errorCode'], operation);
-      if (!isText(given.message, 8_192) || (given.errorCode !== undefined && (typeof given.errorCode !== 'number' || !Number.isSafeInteger(given.errorCode)))) throw bad(operation);
+      if (!isText(given.message, 8_192) || (given.errorCode !== undefined && (!isInteger(given.errorCode)))) throw bad(operation);
       await callAsync(undefined, navigation(), 'openErrorDialog', defined({ message: given.message, details: optionalText(given.details, operation, 8_192), errorCode: given.errorCode }));
     },
   });

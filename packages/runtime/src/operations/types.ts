@@ -7,7 +7,7 @@ import type { OperationProjection, OperationQueryOf } from './query-types.js';
  * and the result type. It carries no retry classification: CSDL cannot prove replay safety, so generated descriptors are never retried (only a
  * hand-authored Function may declare `retry: 'safe-read'`).
  */
-import type { AnyEntityRef, DateOnlyString, DecimalString, EntityHeader, EntityRef, InstantString, Int64String, UnscopedGuid } from '../index.js';
+import type { AnyEntityRef, DateOnlyString, DecimalString, EntityHeader, EntityRef, InstantString, Int64String, UnscopedGuid } from '../base.js';
 
 /**
  * The scalar kinds an operation parameter or result can have, and the JavaScript value each uses: `string` and `boolean` as themselves; `integer` (a safe integer)

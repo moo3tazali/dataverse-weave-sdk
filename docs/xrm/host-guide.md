@@ -30,13 +30,51 @@ A backend or shared compilation must not see the generated XRM files. A compilat
 ```json
 {
   "include": ["src/**/*.ts"],
-  "exclude": ["src/dataverse.generated/xrm.ts", "src/dataverse.generated/forms/**"]
+  "exclude": [
+    "src/dataverse.generated/xrm.ts", "src/dataverse.generated/forms/**",
+    "src/dataverse.generated/scopes/*/xrm.ts", "src/dataverse.generated/scopes/*/forms/**"
+  ]
 }
 ```
 
 ## Generate the schema-bound factory
 
 Add a `forms` key to the codegen config, even an empty list, and generation emits `xrm.ts` next to the client. Without the key nothing XRM is emitted. The generated `createXrmContext` is a thin wrapper that applies your schema last, so callers cannot override it. Forms come from your own declarations or from a FormXML file; see the [codegen guide](../guides/codegen.md) and the [FormXML page](formxml.md).
+
+A form script built as one file can use a [feature scope](../guides/feature-scopes.md#generate-a-scope): its `createXrmContext` has only the tables, forms and engines of that scope.
+
+## Use one host function without a context
+
+A script that needs one or two host capabilities can import them on their own. They take the host you pass, and need no schema-bound context and no data client:
+
+<!-- snippet: examples/xrm/dom/functions.ts#host-functions -->
+```ts
+import { currentUserId, loading, navigation, openUrl } from 'dataverse-weave/xrm';
+import { Account, schema } from '../../../dataverse.generated/index.js';
+
+export async function openMyReport(host: Xrm.XrmStatic, accountId: string) {
+  const userId = currentUserId(host); // Guid<'systemuser'>
+  await loading(host).run('Opening the report', async () => {
+    openUrl(host, `/WebResources/example_report.html?data=${encodeURIComponent(`${accountId},${userId}`)}`, { width: 800, height: 600 });
+  });
+}
+
+export function newAccount(host: Xrm.XrmStatic) {
+  // navigation, app and utility take the schema, because they check the tables you name.
+  return navigation(host, schema).openForm(Account);
+}
+```
+
+| Function | Result |
+| --- | --- |
+| `currentUserId(host)` | The id of the signed-in user, checked on every call |
+| `currentUser(host)`, `organization(host)`, `environment(host)` | `context.user`, `context.organization`, `context.environment` |
+| `loading(host)` | `context.loading` |
+| `openUrl(host, url, options?)` | Opens an `http`, `https`, `mailto`, `tel` or root-relative URL |
+| `navigation(host, schema)`, `app(host, schema)`, `utility(host, schema)` | `context.navigation`, `context.app`, `context.utility` |
+| `device(host)`, `encoding(host)`, `copilot(host)` | `context.device`, `context.encoding`, `context.copilot` |
+
+The checks and errors are the same as in the context. A missing host member fails with `HOST_CAPABILITY_UNAVAILABLE` when you use it. An HTML web resource often has a global context but no navigation, so pass the host that has what the function needs, for example `parent.Xrm`.
 
 ## Wire the host
 
@@ -211,9 +249,9 @@ The test host records purposeful evidence (values set, handler counts, notificat
 
 The root bundle never includes XRM, and the `/xrm` entry and the fake host are measured as separate closures: no other scenario can reach them, and the production `/xrm` closure never reaches the fake host. The bundle verification suite fails in the authoritative certification pipeline if either rule is broken.
 
-Over a root client, the `/xrm` entry adds 20,979 bytes gzip (76,202 minified). A representative generated form consumer adds 22,198 bytes gzip. `defineForm` alone is 12,959 bytes gzip and pulls none of the context, form, navigation or client code. `testing/xrm` adds 8,508 bytes gzip over `/xrm` (59,086 minus 50,578 startup gzip) and appears in no production bundle. These figures come from packed-build esbuild measurements (see the [performance and bundles guide](../guides/performance-and-bundles.md) for the method and the other closures) and are checked against the documentation during release certification.
+Over a root client, the `/xrm` entry adds 21,000 bytes gzip (73,810 minified). A representative generated form consumer adds 22,201 bytes gzip. `defineForm` alone is 12,962 bytes gzip and pulls none of the context, form, navigation or client code. `testing/xrm` adds 8,426 bytes gzip over `/xrm` (60,247 minus 51,821 startup gzip) and appears in no production bundle. These figures come from packed-build esbuild measurements (see the [performance and bundles guide](../guides/performance-and-bundles.md) for the method and the other closures) and are checked against the documentation during release certification.
 
-The `/xrm` increment over a root client is budgeted at 21,120 bytes gzip, and the representative generated form at 22,272. The measured figures are 20,979 bytes for the façade and 22,198 for a representative generated form, both under those budgets, and the bundle gate fails if either goes over. The budget is a bundle limit, not a performance certification. See the [performance and bundles guide](../guides/performance-and-bundles.md) for how the other closures compare.
+The `/xrm` increment over a root client is budgeted at 21,120 bytes gzip, and the representative generated form at 22,272. The measured figures are 21,000 bytes for the façade and 22,201 for a representative generated form, both under those budgets, and the bundle gate fails if either goes over. The budget is a bundle limit, not a performance certification. See the [performance and bundles guide](../guides/performance-and-bundles.md) for how the other closures compare.
 
 ## What the SDK does not wrap
 

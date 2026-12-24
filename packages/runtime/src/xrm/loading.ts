@@ -7,7 +7,28 @@ import { call, part } from './host.js';
 import { invalidArgument } from './errors.js';
 import { isText } from './values.js';
 
-const active = new WeakMap<object, number>();
+import type { LoadingModule } from './types.js';
+
+/** The host capability required for progress indicators. */
+export interface XrmLoadingHost {
+  /** The host's `Xrm.Utility`; only the two progress indicator methods are used. */
+  readonly Utility: {
+    showProgressIndicator(message: string): void;
+    closeProgressIndicator(): void;
+  };
+}
+
+const active = /* @__PURE__ */ new WeakMap<object, number>();
+
+/**
+ * Binds progress indicators to the supplied host.
+ *
+ * @param host - The host object, normally `Xrm`. Only `Utility` is used.
+ * @returns The module that `context.loading` returns.
+ */
+export function loading(host: XrmLoadingHost): LoadingModule {
+  return createLoading(host) as unknown as LoadingModule;
+}
 
 export function createLoading(host: object): Readonly<Record<string, unknown>> {
   const utility = () => part(host, 'Utility');

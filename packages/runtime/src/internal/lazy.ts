@@ -1,4 +1,4 @@
-import { DataverseError, type ErrorFeature } from '../index.js';
+import { DataverseError, type ErrorFeature } from '../base.js';
 
 /**
  * Lazy engines are loaded with `import()`. Under the CommonJS build that returns `{ default: module.exports }` without named

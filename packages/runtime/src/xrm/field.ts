@@ -5,7 +5,7 @@
  */
 import { applied, call, disposer, has, isObject, part, read, type Disposer } from './host.js';
 import { xrmError, invalidArgument, invalidResult, capabilityUnavailable } from './errors.js';
-import { guidOf, hostGuid, hostLookup, isNativeDate, isText, onlyKeys, refOf } from './values.js';
+import { guidOf, hostGuid, hostLookup, isInteger, isNativeDate, isNumber, isRecord, isText, onlyKeys, refOf, record } from './values.js';
 import type { EntityShape } from './descriptor.js';
 import { HOST_READONLY_ATTRIBUTES } from './descriptor.js';
 import type { ControlNotification, NotificationResult } from './types.js';
@@ -78,7 +78,7 @@ function checkChoice(info: FieldSpecInfo, value: unknown): number {
 }
 
 function readChoice(info: FieldSpecInfo, raw: unknown): unknown {
-  if (typeof raw !== 'number' || !Number.isSafeInteger(raw)) throw invalidResult('field.getValue', [info.name]);
+  if (!isInteger(raw)) throw invalidResult('field.getValue', [info.name]);
   return (info.field?.domain as { readonly values: readonly number[] }).values.includes(raw) ? raw : Object.freeze({ kind: 'unknown-choice', value: raw });
 }
 
@@ -108,7 +108,7 @@ function encode(info: FieldSpecInfo, value: unknown, options: Rec): unknown {
     }
     case 'boolean': if (typeof value !== 'boolean') throw invalidValue(name); return value;
     case 'integer': if (typeof value !== 'number' || !Number.isInteger(value) || value < INT32_MIN || value > INT32_MAX) throw invalidValue(name); return value;
-    case 'number': case 'money': case 'decimal': if (typeof value !== 'number' || !Number.isFinite(value)) throw invalidValue(name); return value;
+    case 'number': case 'money': case 'decimal': if (!isNumber(value)) throw invalidValue(name); return value;
     case 'datetime': if (!isNativeDate(value)) throw invalidValue(name); return value;
     case 'choice': return checkChoice(info, value);
     case 'multichoice': {
@@ -133,14 +133,13 @@ function encode(info: FieldSpecInfo, value: unknown, options: Rec): unknown {
 
 function checkSetOptions(info: FieldSpecInfo, options: unknown): Rec {
   if (options === undefined) return {};
-  if (!isObject(options) || Array.isArray(options)) throw invalidValue(info.name);
+  if (!isRecord(options)) throw invalidValue(info.name);
   const allowed = info.kind === 'lookup' || info.kind === 'polymorphic-lookup' ? ['fireOnChange', 'name'] : info.kind === 'partylist' ? ['fireOnChange', 'names'] : ['fireOnChange'];
   onlyKeys(options, allowed, 'field.setValue');
-  const record = options as Rec;
-  if ((record.fireOnChange !== undefined && typeof record.fireOnChange !== 'boolean') || (record.name !== undefined && !isText(record.name, 1_024))) throw invalidValue(info.name);
-  const names = record.names;
+  if ((options.fireOnChange !== undefined && typeof options.fireOnChange !== 'boolean') || (options.name !== undefined && !isText(options.name, 1_024))) throw invalidValue(info.name);
+  const names = options.names;
   if (names !== undefined && (!Array.isArray(names) || names.length > 1_000 || names.some((entry) => entry !== undefined && !isText(entry, 1_024)))) throw invalidValue(info.name);
-  return record;
+  return options;
 }
 
 function decode(info: FieldSpecInfo, raw: unknown): unknown {
@@ -165,7 +164,7 @@ function decode(info: FieldSpecInfo, raw: unknown): unknown {
       if (refs.length !== 1) throw bad();
       return info.kind === 'lookup' ? refs[0]!.id : refs[0];
     }
-    default: if (typeof raw !== 'number' || !Number.isFinite(raw)) throw bad(); return raw;
+    default: if (!isNumber(raw)) throw bad(); return raw;
   }
 }
 
@@ -187,9 +186,7 @@ function controlsOf(attribute: unknown, operation: string): readonly unknown[] {
 
 /** Control and field notification input, validated before any host call. */
 export function checkNotification(value: unknown, operation: string): ControlNotification {
-  if (typeof value !== 'object' || value === null) throw invalidArgument(operation);
-  onlyKeys(value, ['id', 'level', 'message', 'actions'], operation);
-  const { id, level, message, actions } = value as { readonly id?: unknown; readonly level?: unknown; readonly message?: unknown; readonly actions?: unknown };
+  const { id, level, message, actions } = record(value, ['id', 'level', 'message', 'actions'], operation);
   const validActions = actions === undefined || (level === 'RECOMMENDATION' && Array.isArray(actions) && actions.length <= 16 && actions.every((action) => typeof action === 'object' && action !== null && isText((action as Rec).message, 1_024) && Array.isArray((action as Rec).actions) && ((action as Rec).actions as unknown[]).length <= 16 && ((action as Rec).actions as unknown[]).every((callback) => typeof callback === 'function')));
   if (!isText(id, 256) || (level !== 'ERROR' && level !== 'RECOMMENDATION') || !isText(message, 5_000) || !validActions) throw invalidArgument(operation);
   return value as ControlNotification;
@@ -289,7 +286,7 @@ function optionOf(info: FieldSpecInfo, raw: unknown, operation: string): { reado
   const text = read(raw, 'text', operation);
   const value = read(raw, 'value', operation);
   const domain = info.field?.domain as { readonly values: readonly number[] } | undefined;
-  if (typeof text !== 'string' || typeof value !== 'number' || !Number.isSafeInteger(value) || (domain !== undefined && !domain.values.includes(value))) throw invalidResult(operation, [info.name]);
+  if (typeof text !== 'string' || !isInteger(value) || (domain !== undefined && !domain.values.includes(value))) throw invalidResult(operation, [info.name]);
   return Object.freeze({ text, value });
 }
 
@@ -297,14 +294,22 @@ function optionOf(info: FieldSpecInfo, raw: unknown, operation: string): { reado
 function attributeMembers(info: FieldSpecInfo, attribute: unknown, handle: Record<string, unknown>): void {
   const name = info.name;
   const op = (member: string) => `field.${member}`;
+  const invalid = (member: string) => invalidResult(op(member), [name]);
+  /** A host number, or null when the host has none; `count` also requires a non-negative integer. */
+  const numberOrNull = (member: string, count: boolean) => (): number | null => {
+    const raw = call(attribute, member);
+    if (raw === null) return null;
+    if (!isNumber(raw) || (count && (!Number.isInteger(raw) || raw < 0))) throw invalid(member);
+    return raw;
+  };
   handle.getFormat = () => {
     const raw = call(attribute, 'getFormat');
-    if (raw !== null && (typeof raw !== 'string' || !C1_FORMATS.includes(raw))) throw invalidResult(op('getFormat'), [name]);
+    if (raw !== null && (typeof raw !== 'string' || !C1_FORMATS.includes(raw))) throw invalid('getFormat');
     return raw;
   };
   handle.getName = () => {
     const raw = call(attribute, 'getName');
-    if (typeof raw !== 'string' || raw === '') throw invalidResult(op('getName'), [name]);
+    if (typeof raw !== 'string' || raw === '') throw invalid('getName');
     return raw;
   };
   handle.getUserPrivilege = () => {
@@ -312,7 +317,7 @@ function attributeMembers(info: FieldSpecInfo, attribute: unknown, handle: Recor
     const canRead = read(privilege, 'canRead', op('getUserPrivilege'));
     const canUpdate = read(privilege, 'canUpdate', op('getUserPrivilege'));
     const canCreate = read(privilege, 'canCreate', op('getUserPrivilege'));
-    if (typeof canRead !== 'boolean' || typeof canUpdate !== 'boolean' || typeof canCreate !== 'boolean') throw invalidResult(op('getUserPrivilege'), [name]);
+    if (typeof canRead !== 'boolean' || typeof canUpdate !== 'boolean' || typeof canCreate !== 'boolean') throw invalid('getUserPrivilege');
     return Object.freeze({ canRead, canUpdate, canCreate });
   };
   handle.isValid = () => applied(call(attribute, 'isValid'), op('isValid'));
@@ -324,39 +329,27 @@ function attributeMembers(info: FieldSpecInfo, attribute: unknown, handle: Recor
   if (info.kind === 'boolean' || info.kind === 'choice') {
     handle.getInitialValue = () => {
       const raw = call(attribute, 'getInitialValue');
-      if (typeof raw !== 'number' || !Number.isFinite(raw)) throw invalidResult(op('getInitialValue'), [name]);
+      if (!isNumber(raw)) throw invalid('getInitialValue');
       return raw;
     };
   }
   if (C1_LOOKUP.includes(info.kind)) handle.getIsPartyList = () => applied(call(attribute, 'getIsPartyList'), op('getIsPartyList'));
   if (C1_NUMERIC.includes(info.kind)) {
-    const optionalNumber = (member: string, raw: unknown, integer: boolean): number | null => {
-      if (raw === null) return null;
-      if (typeof raw !== 'number' || !Number.isFinite(raw) || (integer && (!Number.isInteger(raw) || raw < 0))) throw invalidResult(op(member), [name]);
-      return raw;
-    };
-    handle.getMax = () => optionalNumber('getMax', call(attribute, 'getMax'), false);
-    handle.getMin = () => optionalNumber('getMin', call(attribute, 'getMin'), false);
-    handle.getPrecision = () => optionalNumber('getPrecision', call(attribute, 'getPrecision'), true);
+    handle.getMax = numberOrNull('getMax', false);
+    handle.getMin = numberOrNull('getMin', false);
+    handle.getPrecision = numberOrNull('getPrecision', true);
     handle.setPrecision = (precision: unknown): void => {
-      if (typeof precision !== 'number' || !Number.isSafeInteger(precision) || precision < 0) throw invalidArgument(op('setPrecision'), [name]);
+      if (!isInteger(precision) || precision < 0) throw invalidArgument(op('setPrecision'), [name]);
       call(attribute, 'setPrecision', precision);
     };
   }
-  if (info.kind === 'text') {
-    handle.getMaxLength = () => {
-      const raw = call(attribute, 'getMaxLength');
-      if (raw === null) return null;
-      if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 0) throw invalidResult(op('getMaxLength'), [name]);
-      return raw;
-    };
-  }
+  if (info.kind === 'text') handle.getMaxLength = numberOrNull('getMaxLength', true);
   if (C1_CHOICE.includes(info.kind)) {
     const domain = info.field?.domain as { readonly values: readonly number[] };
     const isMulti = info.kind === 'multichoice';
     handle.getOptions = () => {
       const raw = call(attribute, 'getOptions');
-      if (!Array.isArray(raw)) throw invalidResult(op('getOptions'), [name]);
+      if (!Array.isArray(raw)) throw invalid('getOptions');
       return Object.freeze(raw.map((entry) => optionOf(info, entry, op('getOptions'))));
     };
     handle.getOption = (valueOrText: unknown) => {
@@ -369,12 +362,12 @@ function attributeMembers(info: FieldSpecInfo, attribute: unknown, handle: Recor
       const raw = call(attribute, 'getSelectedOption');
       if (raw === null) return null;
       if (!isMulti) return optionOf(info, raw, op('getSelectedOption'));
-      if (!Array.isArray(raw)) throw invalidResult(op('getSelectedOption'), [name]);
+      if (!Array.isArray(raw)) throw invalid('getSelectedOption');
       return raw.length === 0 ? null : Object.freeze(raw.map((entry) => optionOf(info, entry, op('getSelectedOption'))));
     };
     handle.getText = () => {
       const raw = call(attribute, 'getText');
-      if (raw !== null && typeof raw !== 'string') throw invalidResult(op('getText'), [name]);
+      if (raw !== null && typeof raw !== 'string') throw invalid('getText');
       return raw;
     };
   }

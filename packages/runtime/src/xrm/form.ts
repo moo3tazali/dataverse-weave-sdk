@@ -5,7 +5,7 @@
  */
 import { applied, call, callAsync, checkSignal, has, isObject, part, registration } from './host.js';
 import { xrmError, type XrmErrorCode, invalidResult, invalidArgument, capabilityUnavailable } from './errors.js';
-import { guidOf, isText, onlyKeys, refOf } from './values.js';
+import { defined, guidOf, isInteger, isNumber, isText, record, refOf } from './values.js';
 import { isFormDescriptor, type EntityShape } from './descriptor.js';
 import { checkNotification, clearControlNotification, controlNotification, createField, createReader, fieldInfo, hostAttribute } from './field.js';
 import { createGrid } from './grid.js';
@@ -22,14 +22,14 @@ const FORM_LEVELS = ['ERROR', 'WARNING', 'INFO'];
 const FORM_TYPES = new Map<number, FormType>([[0, 'undefined'], [1, 'create'], [2, 'update'], [3, 'readOnly'], [4, 'disabled'], [6, 'bulkEdit']]);
 
 function formTypeOf(raw: unknown): FormType {
-  if (typeof raw !== 'number' || !Number.isSafeInteger(raw)) throw invalidResult('form.getFormType');
+  if (!isInteger(raw)) throw invalidResult('form.getFormType');
   return FORM_TYPES.get(raw) ?? { kind: 'unrecognized', value: raw };
 }
 
 /** A viewport measurement from `ui.getViewPortHeight()` or `ui.getViewPortWidth()`: a non-negative finite number, else HOST_RESULT_INVALID. */
 function viewPortOf(ui: unknown, name: 'getViewPortHeight' | 'getViewPortWidth'): number {
   const size = call<unknown>(ui, name);
-  if (typeof size !== 'number' || !Number.isFinite(size) || size < 0) throw invalidResult(`form.${name}`);
+  if (!isNumber(size) || size < 0) throw invalidResult(`form.${name}`);
   return size;
 }
 
@@ -63,19 +63,23 @@ function lookup(owner: unknown, collection: string, name: string): unknown {
 }
 
 /** A text host answer (a name or label): anything but a string is HOST_RESULT_INVALID. */
-function textOf(value: unknown, operation: string): string {
-  if (typeof value !== 'string') throw invalidResult(operation);
+function textOf(value: unknown, operation: string, path?: readonly string[]): string {
+  if (typeof value !== 'string') throw invalidResult(operation, path);
   return value;
 }
+
+/** A reader of a text member and a reader of a boolean member (anything but `true` is false). */
+const text = (host: unknown, method: string, operation: string, path?: readonly string[]) => (): string => textOf(call(host, method), operation, path);
+const flag = (host: unknown, method: string) => (): boolean => call<unknown>(host, method) === true;
 
 /** A label argument: a string of at most 4,096 characters, otherwise XRM_ARGUMENT_INVALID. */
-function labelOf(value: unknown, operation: string): string {
-  if (typeof value !== 'string' || value.length > 4_096) throw invalidArgument(operation);
+function labelOf(value: unknown, operation: string, path?: readonly string[]): string {
+  if (typeof value !== 'string' || value.length > 4_096) throw invalidArgument(operation, path);
   return value;
 }
 
-function booleanOf(value: unknown, operation: string): boolean {
-  if (typeof value !== 'boolean') throw invalidArgument(operation);
+function booleanOf(value: unknown, operation: string, path?: readonly string[]): boolean {
+  if (typeof value !== 'boolean') throw invalidArgument(operation, path);
   return value;
 }
 
@@ -92,10 +96,10 @@ function contentTypeOf(value: unknown, operation: string): string {
 function navigationItemOf(item: unknown, name: string): Rec {
   return Object.freeze({
     name,
-    getId: () => textOf(call(item, 'getId'), 'navigation.item.getId'),
-    getLabel: () => textOf(call(item, 'getLabel'), 'navigation.item.getLabel'),
+    getId: text(item, 'getId', 'navigation.item.getId'),
+    getLabel: text(item, 'getLabel', 'navigation.item.getLabel'),
     setLabel: (label: unknown) => { call(item, 'setLabel', labelOf(label, 'navigation.item.setLabel')); },
-    getVisible: () => call<unknown>(item, 'getVisible') === true,
+    getVisible: flag(item, 'getVisible'),
     setVisible: (visible: unknown) => { call(item, 'setVisible', booleanOf(visible, 'navigation.item.setVisible')); },
     setFocus: () => { call(item, 'setFocus'); },
   });
@@ -104,9 +108,9 @@ function navigationItemOf(item: unknown, name: string): Rec {
 /** A form selector item (`formSelector.getCurrentItem()` or `formSelector.items.get(name)`): the documented read members and setVisible. */
 function formItemOf(item: unknown): Rec {
   return Object.freeze({
-    getId: () => textOf(call(item, 'getId'), 'formSelector.item.getId'),
-    getLabel: () => textOf(call(item, 'getLabel'), 'formSelector.item.getLabel'),
-    getVisible: () => call<unknown>(item, 'getVisible') === true,
+    getId: text(item, 'getId', 'formSelector.item.getId'),
+    getLabel: text(item, 'getLabel', 'formSelector.item.getLabel'),
+    getVisible: flag(item, 'getVisible'),
     setVisible: (visible: unknown) => { call(item, 'setVisible', booleanOf(visible, 'formSelector.item.setVisible')); },
     /* Microsoft documents `formItem.navigate()` with no parameters and no return value; the host method must exist. */
     navigate: () => {
@@ -131,20 +135,17 @@ function navigationItemLookup(ui: unknown, name: unknown, required: boolean): Re
 /** `formContext.ui.formSelector`: getCurrentItem answers undefined when the host answers null (one form only). */
 function formSelectorOf(ui: unknown): Rec {
   const selector = (): unknown => part(ui, 'formSelector');
+  const found = (item: unknown, operation: string): Rec | undefined => {
+    if (item === null || item === undefined) return undefined;
+    if (!isObject(item)) throw invalidResult(operation);
+    return formItemOf(item);
+  };
   return Object.freeze({
-    getCurrentItem: () => {
-      const item = call<unknown>(selector(), 'getCurrentItem');
-      if (item === null || item === undefined) return undefined;
-      if (!isObject(item)) throw invalidResult('formSelector.getCurrentItem');
-      return formItemOf(item);
-    },
+    getCurrentItem: () => found(call(selector(), 'getCurrentItem'), 'formSelector.getCurrentItem'),
     items: Object.freeze({
       get: (name: unknown) => {
         if (!isText(name, 256)) throw invalidArgument('formSelector.items.get');
-        const item = call<unknown>(part(selector(), 'items'), 'get', name);
-        if (item === null || item === undefined) return undefined;
-        if (!isObject(item)) throw invalidResult('formSelector.items.get');
-        return formItemOf(item);
+        return found(call(part(selector(), 'items'), 'get', name), 'formSelector.items.get');
       },
     }),
   });
@@ -155,23 +156,17 @@ function controlHandle(name: string, control: unknown): Rec {
     set: (notification: unknown) => controlNotification(control, checkNotification(notification, 'control.notifications.set')),
     clear: (id: unknown) => { if (!isText(id, 256)) throw invalidArgument('control.notifications.clear', [name]); return clearControlNotification(control, id); },
   });
-  const flag = (getter: string): (() => boolean) => () => call<unknown>(control, getter) === true;
   const setFlag = (operation: string, setter: string) => (value: unknown): void => {
-    if (typeof value !== 'boolean') throw invalidArgument(operation, [name]);
-    call(control, setter, value);
+    call(control, setter, booleanOf(value, operation, [name]));
   };
   return Object.freeze({
     name,
-    getVisible: flag('getVisible'),
+    getVisible: flag(control, 'getVisible'),
     setVisible: setFlag('control.setVisible', 'setVisible'),
-    getDisabled: flag('getDisabled'),
+    getDisabled: flag(control, 'getDisabled'),
     setDisabled: setFlag('control.setDisabled', 'setDisabled'),
-    getLabel: () => {
-      const label = call<unknown>(control, 'getLabel');
-      if (typeof label !== 'string') throw invalidResult('control.getLabel', [name]);
-      return label;
-    },
-    setLabel: (label: unknown) => { if (typeof label !== 'string' || label.length > 4_096) throw invalidArgument('control.setLabel', [name]); call(control, 'setLabel', label); },
+    getLabel: text(control, 'getLabel', 'control.getLabel', [name]),
+    setLabel: (label: unknown) => { call(control, 'setLabel', labelOf(label, 'control.setLabel', [name])); },
     setFocus: () => { call(control, 'setFocus'); },
     notifications,
     ...controlExtension(name, control),
@@ -180,8 +175,8 @@ function controlHandle(name: string, control: unknown): Rec {
 
 function visibilityHandle(host: unknown): Record<string, unknown> {
   return {
-    getVisible: () => call<unknown>(host, 'getVisible') === true,
-    setVisible: (value: unknown) => { if (typeof value !== 'boolean') throw invalidArgument('setVisible'); call(host, 'setVisible', value); },
+    getVisible: flag(host, 'getVisible'),
+    setVisible: (value: unknown) => { call(host, 'setVisible', booleanOf(value, 'setVisible')); },
   };
 }
 
@@ -227,8 +222,8 @@ export function createForm(context: unknown, descriptor: unknown, registered: Me
       const names = (sections as Readonly<Record<string, { readonly controls: readonly string[] }>>)[sectionKey]!.controls;
       return Object.freeze({
         ...visibilityHandle(section),
-        getName: () => textOf(call(section, 'getName'), 'tab.section.getName'),
-        getLabel: () => textOf(call(section, 'getLabel'), 'tab.section.getLabel'),
+        getName: text(section, 'getName', 'tab.section.getName'),
+        getLabel: text(section, 'getLabel', 'tab.section.getLabel'),
         /* Microsoft: `section.getParent()` returns the containing tab; the handle exposes its name. */
         parentTab: () => textOf(call(call(section, 'getParent'), 'getName'), 'tab.section.parentTab'),
         setLabel: (label: unknown) => { call(section, 'setLabel', labelOf(label, 'tab.section.setLabel')); },
@@ -237,8 +232,8 @@ export function createForm(context: unknown, descriptor: unknown, registered: Me
     };
     return Object.freeze({
       ...visibilityHandle(tab),
-      getName: () => textOf(call(tab, 'getName'), 'tab.getName'),
-      getLabel: () => textOf(call(tab, 'getLabel'), 'tab.getLabel'),
+      getName: text(tab, 'getName', 'tab.getName'),
+      getLabel: text(tab, 'getLabel', 'tab.getLabel'),
       setLabel: (label: unknown) => { call(tab, 'setLabel', labelOf(label, 'tab.setLabel')); },
       setFocus: () => { call(tab, 'setFocus'); },
       getContentType: () => contentTypeOf(call(tab, 'getContentType'), 'tab.getContentType'),
@@ -247,7 +242,7 @@ export function createForm(context: unknown, descriptor: unknown, registered: Me
         call(tab, 'setContentType', value);
       },
       getExpanded: () => call<unknown>(tab, 'getDisplayState') === 'expanded',
-      setExpanded: (expanded: unknown) => { if (typeof expanded !== 'boolean') throw invalidArgument('tab.setExpanded', [key]); call(tab, 'setDisplayState', expanded ? 'expanded' : 'collapsed'); },
+      setExpanded: (expanded: unknown) => { call(tab, 'setDisplayState', booleanOf(expanded, 'tab.setExpanded', [key]) ? 'expanded' : 'collapsed'); },
       section: (sectionName: unknown) => sectionOf(sectionName, true),
       trySection: (sectionName: unknown) => sectionOf(sectionName, false),
       onStateChange: registration('tab.onStateChange', () => tab, 'addTabStateChange', 'removeTabStateChange'),
@@ -259,16 +254,16 @@ export function createForm(context: unknown, descriptor: unknown, registered: Me
     if (view === undefined) return undefined;
     const spec = (descriptor.quickViews as Readonly<Record<string, { readonly entity: EntityShape; readonly fields: readonly string[] }>>)[key]!;
     return Object.freeze({
-      isLoaded: () => call<unknown>(view, 'isLoaded') === true,
-      getName: () => textOf(call(view, 'getName'), 'quickView.getName'),
+      isLoaded: flag(view, 'isLoaded'),
+      getName: text(view, 'getName', 'quickView.getName'),
       /* Microsoft: quick view `getParent()` returns the containing section; the handle exposes its name. */
       getParent: () => textOf(call(call(view, 'getParent'), 'getName'), 'quickView.getParent'),
-      getControlType: () => textOf(call(view, 'getControlType'), 'quickView.getControlType'),
-      getLabel: () => textOf(call(view, 'getLabel'), 'quickView.getLabel'),
+      getControlType: text(view, 'getControlType', 'quickView.getControlType'),
+      getLabel: text(view, 'getLabel', 'quickView.getLabel'),
       setLabel: (label: unknown) => { call(view, 'setLabel', labelOf(label, 'quickView.setLabel')); },
-      getVisible: () => call<unknown>(view, 'getVisible') === true,
+      getVisible: flag(view, 'getVisible'),
       setVisible: (visible: unknown) => { call(view, 'setVisible', booleanOf(visible, 'quickView.setVisible')); },
-      getDisabled: () => call<unknown>(view, 'getDisabled') === true,
+      getDisabled: flag(view, 'getDisabled'),
       setDisabled: (disabled: unknown) => { call(view, 'setDisabled', booleanOf(disabled, 'quickView.setDisabled')); },
       refresh: () => { call(view, 'refresh'); },
       setFocus: () => { call(view, 'setFocus'); },
@@ -293,9 +288,7 @@ export function createForm(context: unknown, descriptor: unknown, registered: Me
 
   const formNotifications = Object.freeze({
     set(notification: unknown) {
-      if (typeof notification !== 'object' || notification === null) throw invalidArgument('form.notifications.set');
-      onlyKeys(notification, ['id', 'level', 'message'], 'form.notifications.set');
-      const { id, level, message } = notification as { readonly id?: unknown; readonly level?: unknown; readonly message?: unknown };
+      const { id, level, message } = record(notification, ['id', 'level', 'message'], 'form.notifications.set');
       if (!isText(id, 256) || typeof level !== 'string' || !FORM_LEVELS.includes(level) || !isText(message, 5_000)) throw invalidArgument('form.notifications.set');
       return { applied: applied(call(ui, 'setFormNotification', message, level, id), 'setFormNotification') };
     },
@@ -316,7 +309,7 @@ export function createForm(context: unknown, descriptor: unknown, registered: Me
     tryQuickView: (name: unknown) => quickViewOf(name, false),
     subgrid: (name: unknown) => subgridOf(name, true),
     trySubgrid: (name: unknown) => subgridOf(name, false),
-    isDirty: () => call<unknown>(data, 'getIsDirty') === true,
+    isDirty: flag(data, 'getIsDirty'),
     isValid: () => { const valid = call<unknown>(data, 'isValid'); if (typeof valid !== 'boolean') throw invalidResult('form.isValid'); return valid; },
     getFormType: () => formTypeOf(call(ui, 'getFormType')),
     getViewPortHeight: () => viewPortOf(ui, 'getViewPortHeight'),
@@ -328,18 +321,16 @@ export function createForm(context: unknown, descriptor: unknown, registered: Me
     tryNavigationItem: (name: unknown) => navigationItemLookup(ui, name, false),
     get formSelector() { return formSelectorOf(ui); },
     async save(options?: unknown): Promise<void> {
-      const given = (options ?? {}) as { readonly saveMode?: unknown; readonly useSchedulingEngine?: unknown; readonly signal?: unknown };
-      if (!isObject(given) || Array.isArray(given) || (given.saveMode !== undefined && !Number.isSafeInteger(given.saveMode)) || (given.useSchedulingEngine !== undefined && typeof given.useSchedulingEngine !== 'boolean')) throw invalidArgument('form.save');
-      onlyKeys(given, ['saveMode', 'useSchedulingEngine', 'signal'], 'form.save');
-      const signal = checkSignal(given.signal, 'form.save');
+      const { signal: given, saveMode, useSchedulingEngine } = record(options ?? {}, ['saveMode', 'useSchedulingEngine', 'signal'], 'form.save');
+      if ((saveMode !== undefined && !isInteger(saveMode)) || (useSchedulingEngine !== undefined && typeof useSchedulingEngine !== 'boolean')) throw invalidArgument('form.save');
+      const signal = checkSignal(given, 'form.save');
       /* The documented `data.save` options are independent and lower-case; an absent option is not sent, and no option is sent when none was given. */
-      const hostOptions = { ...(given.saveMode === undefined ? {} : { saveMode: given.saveMode }), ...(given.useSchedulingEngine === undefined ? {} : { useSchedulingEngine: given.useSchedulingEngine }) };
+      const hostOptions = defined({ saveMode, useSchedulingEngine });
       await callAsync(signal, data, 'save', ...(Object.keys(hostOptions).length === 0 ? [] : [hostOptions]));
     },
     async refresh(options?: unknown): Promise<void> {
-      const given = (options ?? {}) as { readonly save?: unknown; readonly signal?: unknown };
-      if (!isObject(given) || Array.isArray(given) || (given.save !== undefined && typeof given.save !== 'boolean')) throw invalidArgument('form.refresh');
-      onlyKeys(given, ['save', 'signal'], 'form.refresh');
+      const given = record(options ?? {}, ['save', 'signal'], 'form.refresh');
+      if (given.save !== undefined && typeof given.save !== 'boolean') throw invalidArgument('form.refresh');
       await callAsync(checkSignal(given.signal, 'form.refresh'), data, 'refresh', given.save === true);
     },
     close: () => { call(ui, 'close'); },

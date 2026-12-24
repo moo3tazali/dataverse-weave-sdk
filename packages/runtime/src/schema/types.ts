@@ -19,7 +19,7 @@ import type {
   SingleLookupHeader,
   UnknownChoice,
   WallClockString,
-} from '../index.js';
+} from '../base.js';
 
 /**
  * A GUID with no entity brand: the value of a plain `guid` column, or the id of a lookup whose target table could not be established (see `UnresolvedLookup`).

@@ -5,7 +5,7 @@
  */
 import { call, isObject, registration, type Disposer } from './host.js';
 import { invalidArgument, invalidResult } from './errors.js';
-import { isText } from './values.js';
+import { isNumber, isRecord, isText } from './values.js';
 import type { ChoiceOption, ControlType, KnowledgeBaseResult, LookupTag, LookupTagClick, OpenSearchOutcome, TimerState } from './types-controls.js';
 
 type Rec = Readonly<Record<string, unknown>>;
@@ -35,7 +35,7 @@ function searchResultOf(raw: unknown, operation: string, name: string): Knowledg
   };
   const count = (key: string): number => {
     const value = read(key);
-    if (typeof value !== 'number' || !Number.isFinite(value)) throw invalidResult(operation, [name]);
+    if (!isNumber(value)) throw invalidResult(operation, [name]);
     return value;
   };
   const flag = (key: string): boolean => {
@@ -108,7 +108,7 @@ export function controlExtension(name: string, control: unknown): Rec {
     },
     getOutputs: (): Readonly<Record<string, unknown>> => {
       const raw = call<unknown>(control, 'getOutputs');
-      if (!isObject(raw) || Array.isArray(raw)) throw invalidResult('control.getOutputs', [name]);
+      if (!isRecord(raw)) throw invalidResult('control.getOutputs', [name]);
       return Object.freeze(Object.fromEntries(Object.entries(raw)));
     },
     addOnOutputChange: registration('control.addOnOutputChange', () => control, 'addOnOutputChange', 'removeOnOutputChange'),

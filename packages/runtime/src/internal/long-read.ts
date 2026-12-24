@@ -4,7 +4,7 @@
  * projection, mapping, ETag, count, paging and errors are those of a direct GET. The outer request is a safe-read POST, so the
  * ordinary read retry policy applies around it exactly as it does around a direct read; it carries no caller header.
  */
-import type { RawRequest, RawResponse } from '../client.js';
+import type { RawRequest, RawResponse } from '../client-core.js';
 import { decodeOrThrow, runRequest, type AttemptOptions, type ClientState } from './request.js';
 import { callerHeaders } from '../protocol/caller.js';
 import { webApiUrl } from '../protocol/url.js';

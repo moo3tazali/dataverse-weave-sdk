@@ -4,14 +4,14 @@
  * result, retries, or replays a write. Each method validates its input, makes exactly one host call, and validates the host answer.
  * The host member is read at call time: a missing `Xrm.WebApi.offline` or a missing method is HOST_CAPABILITY_UNAVAILABLE.
  */
-import type { Guid } from '../index.js';
+import type { Guid } from '../base.js';
 import type { EntityDescriptorIn } from '../read/types.js';
 import type { Capability } from '../capability.js';
 import type { EntityOf } from '../schema/types.js';
 import { call, callAsync, isObject, part, read } from './host.js';
 import { entityShape } from './descriptor.js';
 import { invalidArgument, xrmError } from './errors.js';
-import { asGuid, guidOf, isNativeDate, safeKey } from './values.js';
+import { asGuid, guidOf, isNativeDate, isRecord, safeKey } from './values.js';
 import type { XrmContext } from './types.js';
 import { registries } from './context.js';
 
@@ -121,7 +121,7 @@ function payload(value: unknown, method: string): Rec {
     }
     return out;
   };
-  if (!isObject(value) || Array.isArray(value) || typeof value === 'function' || isNativeDate(value)) throw fail();
+  if (!isRecord(value) || typeof value === 'function' || isNativeDate(value)) throw fail();
   return copy(value, 0) as Rec;
 }
 
@@ -147,7 +147,7 @@ function query(value: unknown, allowed: readonly string[], method: string, fetch
 }
 
 function row(value: unknown, method: string): MobileOfflineRow {
-  if (!isObject(value) || Array.isArray(value) || typeof value === 'function') throw badAnswer(method, true);
+  if (!isRecord(value) || typeof value === 'function') throw badAnswer(method, true);
   try { return Object.freeze(Object.fromEntries(Object.entries(value))); } catch { throw badAnswer(method, true); }
 }
 
@@ -170,11 +170,11 @@ function reference(result: unknown, name: string, method: string): MobileOffline
  *   const row = await offline.retrieve(Account, ref.id, '?$select=name');
  * }
  * ```
- * @param context - A context from `createXrmContext`.
+ * @param context - A context from `createXrmContext` or `createCoreXrmContext`.
  * @returns The frozen store.
  * @throws DataverseError `XRM_ARGUMENT_INVALID` when `context` is not an XRM context object.
  */
-export function createMobileOffline<Schema, const Caps extends readonly Capability[] = []>(context: XrmContext<Schema, Caps>): MobileOfflineStore<Schema> {
+export function createMobileOffline<Schema, const Caps extends readonly Capability[] = []>(context: Omit<XrmContext<Schema, Caps>, 'client'>): MobileOfflineStore<Schema> {
   let host: unknown;
   try { host = isObject(context) ? Reflect.get(context, 'native') : undefined; } catch { /* rejected below */ }
   const entities = isObject(context) ? registries.get(context) : undefined;

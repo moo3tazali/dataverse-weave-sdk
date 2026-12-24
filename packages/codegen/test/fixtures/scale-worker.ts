@@ -3,6 +3,7 @@ import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { buildDesiredState } from '../../src/emit/plan.js';
+import { readScopes } from '../../src/emit/scopes.js';
 import { resolveRoots } from '../../src/fs/safety.js';
 import { acquireRawMetadata } from '../../src/metadata/client.js';
 import { runtimeMetadataSource } from '../../src/metadata/source.js';
@@ -24,7 +25,7 @@ const formxmlArgument = extras.includes('formxml');
 /** `synthetic` generates the account/contact fixture; a number generates that many scale entities. */
 const synthetic = countText === 'synthetic';
 const count = synthetic ? 2 : Number(countText);
-if (!Number.isSafeInteger(count) || count < 1 || workspace === undefined) throw new Error('usage: scale-worker <count|synthetic> <workspace> [forms] [operations] [jsdoc]');
+if (!Number.isSafeInteger(count) || count < 1 || workspace === undefined) throw new Error('usage: scale-worker <count|synthetic> <workspace> [forms] [operations] [jsdoc] [scopes]');
 
 /** `principals` (synthetic tenant only) also selects systemuser and team, the targets of the shared polymorphic `ownerid` navigation (OBS-10). */
 const principalsArgument = extras.includes('principals');
@@ -94,7 +95,16 @@ lap('acquireAndNormalizeMs', started);
 const heapAfterIr = process.memoryUsage().heapUsed;
 
 started = performance.now();
-const desired = buildDesiredState(ir, [], undefined, { jsdoc: extras.includes('jsdoc') });
+/** `scopes` adds feature scopes with core clients: `units` (one table) and, on the scale tenant, `stockout` (twelve tables); on the synthetic tenant `accounts` and, with `forms`, `account-form` (one form script). */
+const narrow = (name: string, columns: string[], relationships: string[] = []) => ({ name, columns, relationships });
+const scopes = extras.includes('scopes') ? readScopes(synthetic ? {
+  accounts: { entities: [narrow('account', ['revenue'], ['primarycontactid'])], engines: [] },
+  ...(formsArgument === 'forms' ? { 'account-form': { entities: [narrow('account', [])], forms: ['account-main'], engines: [] } } : {}),
+} : {
+  units: { entities: [narrow(scaleEntityName(0), [])], engines: [] },
+  ...(count >= 12 ? { stockout: { entities: Array.from({ length: 12 }, (_, index) => narrow(scaleEntityName(index), ['new_s0', 'new_money'])), engines: [] } } : {}),
+}) : undefined;
+const desired = buildDesiredState(ir, [], undefined, { jsdoc: extras.includes('jsdoc'), scopes });
 lap('buildDesiredStateMs', started);
 
 started = performance.now();

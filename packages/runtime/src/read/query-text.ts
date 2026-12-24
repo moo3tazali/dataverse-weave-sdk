@@ -1,4 +1,4 @@
-import type { ErrorFeature } from '../index.js';
+import type { ErrorFeature } from '../base.js';
 import { queryError } from './errors.js';
 
 // Kept out of ./errors.ts on purpose: errors.ts is part of every read closure, while only the lazily loaded SQL and FetchXML engines need this check (bundle budget).

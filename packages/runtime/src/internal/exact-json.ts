@@ -1,5 +1,5 @@
 import { LosslessNumber } from 'lossless-json';
-import type { DecimalString, Int64String } from '../index.js';
+import type { DecimalString, Int64String } from '../base.js';
 
 const DECIMAL = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/;
 

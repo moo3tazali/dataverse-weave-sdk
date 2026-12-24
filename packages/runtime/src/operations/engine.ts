@@ -8,13 +8,12 @@ import { composeResult, type ResultQuery } from './query.js';
  * Failure model: invalid input or descriptor is a `query` error with outcome `not-submitted`; a successful response that cannot be mapped
  * truthfully is a `mapping` error with outcome `succeeded`. No error echoes a value, a response body or a header.
  */
-import { isDataverseError, type EntityRef } from '../index.js';
+import { isDataverseError, type EntityRef } from '../base.js';
 import type { ReadResponse, WriteContext } from '../internal/read-context.js';
 import { isDateOnlyText, isInstantText } from '../internal/temporal.js';
-import { contextOfHandle } from '../write/record.js';
+import { executionOptions } from './rollup.js';
 import { executeWrite, guarded } from '../write/execute.js';
 import { asDescriptor, type FieldView, type HeaderView } from '../read/descriptor.js';
-import { validateExecutionOptions } from '../read/execution.js';
 import { dataGraph } from '../schema/validate.js';
 import { mappingError, queryError } from '../read/errors.js';
 import { odataString, serializeLiteral } from '../read/literal.js';
@@ -397,13 +396,6 @@ function decodeResult(descriptor: OperationDescriptor, response: ReadResponse, r
 /* ---------- execution ---------- */
 const registryOf = (context: WriteContext): Registry => ({ entities: context.entities });
 
-function executionOptions(value: unknown, kind: 'action' | 'function', retry: 'safe-read' | undefined): ExecutionOptions {
-  const checked = validateExecutionOptions(value);
-  if (checked.formatted !== undefined) invalid('OPERATION_OPTION_INVALID', 'The formatted option does not apply to an operation.', ['options', 'formatted']);
-  if (checked.retry === 'safe-read' && (kind === 'action' || retry === undefined)) invalid('OPERATION_RETRY_UNSUPPORTED', 'This operation is never replayed; only a hand-authored Function may opt in to the safe-read profile.', ['options', 'retry']);
-  return checked;
-}
-
 async function dispatch(context: WriteContext, prepared: Prepared, execution: ExecutionOptions, retry: 'never' | 'safe-read'): Promise<ReadResponse> {
   const url = context.webApiUrl(prepared.path, prepared.query, FEATURE);
   if (prepared.method === 'POST') {
@@ -535,35 +527,5 @@ export function executeRaw<Decoded>(context: WriteContext, request: OperationRaw
       if (isDataverseError(error)) throw error;
       throw mappingError('OPERATION_DECODE_FAILED', 'The decoder rejected the operation response.', response.status, ['result'], FEATURE);
     }
-  });
-}
-
-/* ---------- record.calculateRollup ---------- */
-/** `record.calculateRollup(field, options?)`: the official `CalculateRollupField` function, mapped to identity and the requested rollup field only. */
-export function calculateRollup(handle: object, selector: unknown, options?: unknown): Promise<unknown> {
-  const context = contextOfHandle(handle) as WriteContext | undefined;
-  if (context === undefined) throw queryError('ROLLUP_HANDLE_INVALID', 'calculateRollup requires a record handle.', ['record'], FEATURE);
-  return guarded(context, async () => {
-    const { entity, id } = handle as unknown as { readonly entity: string; readonly id: string };
-    const descriptor = asDescriptor(context.entities[entity]);
-    // The selector is the property KEY or the generated field descriptor; the key is what the result exposes, the logical name is what the wire carries.
-    const name = typeof selector === 'string' ? selector : Object.keys(descriptor.fields).find((candidate) => descriptor.fields[candidate] === selector);
-    if (typeof name !== 'string' || !Object.hasOwn(descriptor.fields, name)) return invalid('ROLLUP_FIELD_UNKNOWN', 'The field is not part of the generated entity.', ['field']);
-    const field = descriptor.fields[name] as FieldView & { readonly rollup?: true };
-    if (typeof selector === 'object' && selector !== null && selector !== field) invalid('ROLLUP_FIELD_FOREIGN', 'The field descriptor does not belong to this entity.', ['field']);
-    if (field.rollup !== true) invalid('ROLLUP_FIELD_INVALID', 'The field is not a generated rollup field.', ['field']);
-    const wire = field.logicalName;
-    const execution = executionOptions(options, 'function', undefined);
-    // CalculateRollupField is an UNBOUND Function (Microsoft Learn: no "Bound entities", unbound in Xrm.WebApi): `Target` is the record as an entity reference and `FieldName` the rollup column's logical name.
-    const prepared: Prepared = { method: 'GET', path: 'CalculateRollupField(Target=@p1,FieldName=@p2)', query: `@p1=${encodeURIComponent(toAlias({ kind: 'entity', entity: descriptor.header }, { entity, id }, registryOf(context), ['record']))}&@p2=${encodeURIComponent(odataString(wire))}` };
-    const response = await dispatch(context, prepared, execution, 'never');
-    const ctx: MapContext = { status: response.status, feature: FEATURE, ...(response.requestId === undefined ? {} : { requestId: response.requestId }) };
-    const body = response.body;
-    if (!isPlainRecord(body)) return resultFailure('MAPPING_ROW_INVALID', 'The rollup response is not an entity object.', ctx, ['result']);
-    const returned = body[descriptor.header.primaryIdField];
-    if (typeof returned !== 'string' || !GUID.test(returned)) return resultFailure('MISSING_ENTITY_ID', 'The rollup response has no valid entity identifier.', ctx, ['result']);
-    if (returned.toLowerCase() !== id) return resultFailure('MAPPING_ENTITY_MISMATCH', 'The rollup response identifies a different record.', ctx, ['result']);
-    if (!Object.hasOwn(body, wire)) return resultFailure('MAPPING_FIELD_MISSING', 'The rollup field is missing from the response.', ctx, ['result', wire]);
-    return Object.freeze({ id, field: name, value: decodeScalar(field, body[wire], ctx, ['result', wire]) });
   });
 }

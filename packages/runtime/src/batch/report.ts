@@ -2,7 +2,7 @@
  * Report evidence on errors. The report rides on the thrown error under a registered symbol, not an own enumerable property, so
  * `toJSON`, enumeration and safe logging never include it, and a CommonJS and an ESM copy of the package interoperate (planning/11).
  */
-import { isDataverseError, type DataverseError } from '../index.js';
+import { isDataverseError, type DataverseError } from '../base.js';
 import type { Interpretation } from './outcomes.js';
 import type { BatchReport } from './types.js';
 

@@ -1,4 +1,4 @@
-import { DataverseError } from '../index.js';
+import { DataverseError } from '../base.js';
 import { queryError } from '../read/errors.js';
 
 /** A pre-dispatch batch validation failure: kind `batch`, outcome `not-submitted` (nothing was sent). */

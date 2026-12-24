@@ -13,10 +13,10 @@ import { uniformReport } from '../batch/outcomes.js';
 import { MAX_OPERATIONS } from '../batch/mime-writer.js';
 import { guarded } from '../write/execute.js';
 import { asDescriptor, registryOf, type DescriptorView } from '../read/descriptor.js';
-import { runPlan } from '../read/entity.js';
+import { runPlan } from '../read/run.js';
 import { QueryBuilderImpl } from '../read/plan.js';
 import type { BatchReport, OperationResult } from '../batch/types.js';
-import type { Guid } from '../index.js';
+import type { Guid } from '../base.js';
 import type { BulkDeleteWhereReport, BulkOperationResult, BulkReport } from './types.js';
 
 type Bulk = Readonly<Record<string, unknown>>;

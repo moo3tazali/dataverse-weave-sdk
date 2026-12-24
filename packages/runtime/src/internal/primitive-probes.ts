@@ -1,4 +1,4 @@
-import type { Money } from '../index.js';
+import type { Money } from '../base.js';
 
 export type MoneyPrecision =
   | { readonly source: 'fixed'; readonly scale: number }

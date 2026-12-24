@@ -1,7 +1,7 @@
 /**
  * Public types added by lane DW-V2-003C2 (grid and subgrid members, form record entity). Re-exported from `types.ts` by a single line.
  */
-import type { EntityRef } from '../index.js';
+import type { EntityRef } from '../base.js';
 
 /** The documented `GridControl.getGridType()` values: `home-page` for the home-page grid (host value 1), `subgrid` for a subgrid (host value 2). */
 export type GridType = 'home-page' | 'subgrid';

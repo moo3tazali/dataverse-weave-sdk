@@ -3,7 +3,7 @@
  * documented entity-id header, a missing post-write ETag stays absent, and nothing is fabricated or read back. Every
  * failure here follows an already-successful HTTP response, so its outcome is `succeeded` (kind `mapping`).
  */
-import type { Etag, Guid } from '../index.js';
+import type { Etag, Guid } from '../base.js';
 import type { ReadResponse } from '../internal/read-context.js';
 import type { DescriptorView } from '../read/descriptor.js';
 import { mappingError, queryError } from '../read/errors.js';

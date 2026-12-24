@@ -1,4 +1,4 @@
-import { DataverseError } from '../index.js';
+import { DataverseError } from '../base.js';
 
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 const PROTECTED = new Set([

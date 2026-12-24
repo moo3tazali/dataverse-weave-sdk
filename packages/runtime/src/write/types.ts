@@ -3,7 +3,7 @@
  * interfaces), so importing them adds nothing to a bundle. Payload shapes derive from the P2 descriptor flags
  * (`create` / `update` / `required` / `clearable`); they are never `Partial<Row>` or `Record<string, unknown>`.
  */
-import type { DuplicateDetectionOptions, EntityRef, Etag, Guid, NoDuplicateDetectionOptions } from '../index.js';
+import type { DuplicateDetectionOptions, EntityRef, Etag, Guid, NoDuplicateDetectionOptions } from '../base.js';
 import type { AnyEntityDescriptorShape, BinaryKeysOfKind, CreateInput, CreateKeys, FieldReadValue, FieldsOf, RollupKeys, UpdateInput, UpdateKeys, ReadableKeys, Simplify } from '../schema/types.js';
 import type { AllReadableShape, DefaultShape, ExecutionOptions, NameOf, RelationshipKey, RelationshipsOf, RowOf, Selector, SelectionShape } from '../read/types.js';
 import type { BinaryDeleteReceipt, BinaryDownload, BinaryUpload, FileInfo, ImageDownloadOptions, ImageInfo, TransferOptions, UploadReceipt } from '../files/types.js';

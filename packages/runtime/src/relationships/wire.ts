@@ -3,7 +3,7 @@
  * their URLs, bodies and receipts can never diverge. The navigation comes from the generated descriptor; the `$ref` suffix is always
  * present, so an unlink can never delete the target row.
  */
-import type { Guid } from '../index.js';
+import type { Guid } from '../base.js';
 import type { RelationshipView } from '../read/descriptor.js';
 import { queryError } from '../read/errors.js';
 

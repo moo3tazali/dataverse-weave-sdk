@@ -4,7 +4,7 @@
  * Scope typing is per element (`Scopes` is a const tuple) so cost grows with the number of scopes written,
  * never with the number of registered entities.
  */
-import type { CountResult, Guid, UnscopedGuid } from '../index.js';
+import type { CountResult, Guid, UnscopedGuid } from '../base.js';
 import type {
   EntityDescriptorIn, ExecutionOptions, FieldReference, NameOf, Selector, SelectedKey, ValueOf,
 } from '../read/types.js';
@@ -30,10 +30,10 @@ type FilterValue<Field> =
   Field extends { readonly kind: 'string' | 'memo' } ? string
   : Field extends { readonly kind: 'boolean' } ? boolean
   : Field extends { readonly kind: 'integer' | 'double' } ? number
-  : Field extends { readonly kind: 'bigint' } ? import('../index.js').Int64String
-  : Field extends { readonly kind: 'decimal' | 'money' } ? import('../index.js').DecimalString
+  : Field extends { readonly kind: 'bigint' } ? import('../base.js').Int64String
+  : Field extends { readonly kind: 'decimal' | 'money' } ? import('../base.js').DecimalString
   : Field extends { readonly kind: 'datetime'; readonly behavior: infer Behavior } ? import('../schema/types.js').DateValue<Behavior>
-  : Field extends { readonly kind: 'choice'; readonly domain: infer Domain } ? import('../schema/types.js').ChoiceKnown<Domain> | import('../index.js').ChoiceWrite<Domain extends { readonly id: infer Id extends string } ? Id : never>
+  : Field extends { readonly kind: 'choice'; readonly domain: infer Domain } ? import('../schema/types.js').ChoiceKnown<Domain> | import('../base.js').ChoiceWrite<Domain extends { readonly id: infer Id extends string } ? Id : never>
   : never;
 /** Keys whose kind Search filters support. Lookups, multi-select choices, GUIDs and files are not promised. */
 type FilterableSearchKey<Descriptor> = {

@@ -5,7 +5,7 @@
  */
 import type {
   ChoiceWrite, CountResult, DateOnlyString, DecimalString, Etag, Guid, Int64String, RowMeta, UnscopedGuid,
-} from '../index.js';
+} from '../base.js';
 import type { EntityAddress, EntityWrites } from '../write/types.js';
 import type {
   AnyEntityGuid, ChoiceKnown, DateValue, EntityOf, FieldReadValue, FieldsOf, ReadableKeys, FilterableKeys, Simplify,
@@ -185,7 +185,7 @@ export type EntityDescriptorIn<Schema> = EntitiesOf<Schema>[keyof EntitiesOf<Sch
  * relate every registered table whenever it needs the constraint of a type computed from `Descriptor` (the contextual type of a batch input object is one such case), which cost
  * about 1.7 s per edit with 500 tables; this check relates only the one table named by the argument and accepts and rejects exactly the same descriptors.
  */
-export type RegisteredDescriptor<Schema, Descriptor> = Descriptor extends { readonly header: { readonly logicalName: infer Name } }
+export type RegisteredDescriptor<Schema, Descriptor> = Descriptor extends { readonly header: { readonly referenceOnly: true } } ? never : Descriptor extends { readonly header: { readonly logicalName: infer Name } }
   ? Name extends keyof EntitiesOf<Schema> ? (Descriptor extends EntitiesOf<Schema>[Name] ? unknown : never) : never
   : never;
 

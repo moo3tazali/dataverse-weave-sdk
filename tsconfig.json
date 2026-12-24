@@ -104,6 +104,7 @@
     "packages/runtime/src/activities/types.ts",
     "packages/runtime/src/activities/engine.ts",
     "packages/runtime/src/operations/types.ts",
-    "packages/runtime/src/operations/engine.ts"
+    "packages/runtime/src/operations/engine.ts",
+    "packages/runtime/src/operations/rollup.ts"
   ]
 }

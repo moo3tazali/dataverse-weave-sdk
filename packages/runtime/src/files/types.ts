@@ -3,7 +3,7 @@
  * follow planning/36 sections 4, 9.2, 9.3 and 27: no `Buffer`, Node stream, `Blob` or DOM `ReadableStream` appears anywhere, so a
  * Node readable (an async iterable) and a browser `file.stream()` (the narrow reader shape) are both accepted structurally.
  */
-import type { EntityRef } from '../index.js';
+import type { EntityRef } from '../base.js';
 import type { ExecutionOptions } from '../read/types.js';
 import type { HttpRequest, HttpResponse } from '../transport.js';
 

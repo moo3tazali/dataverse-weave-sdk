@@ -63,6 +63,7 @@ function descriptorOf(context: WriteContext, value: unknown): DescriptorView {
   const name = typeof value === 'object' && value !== null ? (value as { readonly header?: { readonly logicalName?: unknown } }).header?.logicalName : undefined;
   if (typeof name !== 'string' || !Object.hasOwn(context.entities, name)) return fail('ENTITY_UNKNOWN', 'The entity is not part of the registered schema.');
   if (value !== context.entities[name]) return fail('ENTITY_DESCRIPTOR_MISMATCH', 'The descriptor is not the registered descriptor of this schema.');
+  if ((value as { header: { referenceOnly?: unknown } }).header.referenceOnly === true) return fail('ENTITY_UNKNOWN', 'A lookup reference is not a root table.');
   return asDescriptor(value);
 }
 

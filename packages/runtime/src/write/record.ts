@@ -4,15 +4,11 @@
  * File, Image or relationship handle load their engine on first use, so a record that is only addressed costs nothing extra.
  */
 import type { WriteContext } from '../internal/read-context.js';
+import { bindHandle } from '../internal/context-key.js';
 import { loadEngine } from '../internal/lazy.js';
 import type { DescriptorView, FieldView } from '../read/descriptor.js';
 import { queryError } from '../read/errors.js';
 import { resolveAddress } from './alternate-key.js';
-
-const contexts = new WeakMap<object, WriteContext>();
-
-/** The client context a handle was created from. Internal: engines use it to execute record-scoped operations. */
-export function contextOfHandle(handle: object): WriteContext | undefined { return contexts.get(handle); }
 
 type Engine = Readonly<Record<string, (handle: object, ...args: unknown[]) => unknown>>;
 
@@ -20,12 +16,12 @@ type Engine = Readonly<Record<string, (handle: object, ...args: unknown[]) => un
 function bind(context: WriteContext, base: object, names: readonly string[], load: () => Promise<Engine>): object {
   const handle: Record<string, unknown> = { ...base };
   for (const name of names) handle[name] = (...args: unknown[]) => load().then((engine) => (engine[name] as (target: object, ...rest: unknown[]) => unknown)(handle, ...args));
-  contexts.set(Object.freeze(handle), context);
+  bindHandle(Object.freeze(handle), context);
   return handle;
 }
 const binaryEngine = (feature: 'file' | 'image') => () => loadEngine(() => import('../files/engine.js'), feature) as Promise<Engine>;
 const relationshipEngine = () => loadEngine(() => import('../relationships/engine.js'), 'odata') as Promise<Engine>;
-const operationEngine = () => loadEngine(() => import('../operations/engine.js'), 'operation') as unknown as Promise<Engine>;
+const rollupEngine = () => loadEngine(() => import('../operations/rollup.js'), 'operation') as unknown as Promise<Engine>;
 const BINARY_METHODS = ['getInfo', 'download', 'upload', 'delete'] as const;
 
 /** A binary column is selected by its property KEY or its generated descriptor object; `field` on the handle is that KEY; the engine maps it to the column logical name for the wire. */
@@ -61,5 +57,5 @@ export function createRecordHandle(context: WriteContext, descriptor: Descriptor
     file: (field: unknown) => column(context, 'file', descriptor, lower, field),
     image: (field: unknown) => column(context, 'image', descriptor, lower, field),
     relationship: (selector: unknown) => relationship(context, descriptor, lower, selector),
-  }, ['calculateRollup'], operationEngine);
+  }, ['calculateRollup'], rollupEngine);
 }

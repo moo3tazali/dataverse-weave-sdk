@@ -2,7 +2,7 @@
  * Public bulk types. Type-level only. Bulk calls execute through the batch engine and return its report, so `BulkReport` is the batch report plus the mode
  * the call ran in.
  */
-import type { CreateReceipt, DeleteReceipt, Etag, Guid, UpdateReceipt } from '../index.js';
+import type { CreateReceipt, DeleteReceipt, Etag, Guid, UpdateReceipt } from '../base.js';
 import type { FilterBuilder, ExecutionOptions } from '../read/types.js';
 import type { BatchOutcome } from '../batch/types.js';
 import type { AnyEntityDescriptorShape, CreateInput, UpdateInput } from '../schema/types.js';

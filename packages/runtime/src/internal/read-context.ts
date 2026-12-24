@@ -1,4 +1,4 @@
-import type { DataverseError, ErrorFeature } from '../index.js';
+import type { DataverseError, ErrorFeature } from '../base.js';
 import type { BinaryDownloadResponse, BinaryRequest } from '../files/types.js';
 import type { ExecutionOptions } from '../read/types.js';
 import type { MimeText } from './json-body.js';

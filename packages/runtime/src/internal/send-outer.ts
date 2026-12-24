@@ -4,7 +4,7 @@ import { loadEngine } from './lazy.js';
  * preference only. It never carries a caller or duplicate-detection header (those belong to each embedded request, planning/39).
  * An envelope answer is returned unjudged: the batch engine decides, per operation, what the response proves.
  */
-import type { RawRequest } from '../client.js';
+import type { RawRequest } from '../client-core.js';
 import { abortedError, decodeOrThrow, diagnosticCorrelation, runRequest, type ClientState } from './request.js';
 import { webApiUrl } from '../protocol/url.js';
 import { validateExecutionOptions } from '../read/execution.js';

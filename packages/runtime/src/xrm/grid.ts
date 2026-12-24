@@ -4,7 +4,7 @@
  */
 import { applied, call, disposer, has, isObject, part, read, type Disposer } from './host.js';
 import { xrmError, capabilityUnavailable, invalidResult, invalidArgument } from './errors.js';
-import { guidOf, hostGuid, isText, refOf } from './values.js';
+import { guidOf, hostGuid, isInteger, isText, refOf } from './values.js';
 
 type Rec = Readonly<Record<string, unknown>>;
 
@@ -86,7 +86,7 @@ export function createGrid(control: unknown, target?: string): Rec {
     rows: () => Object.freeze(itemsOf(control, 'getRows', 'grid.rows').map((entry) => row(entry, 'grid.rows'))),
     get rowCount(): number {
       const count = call<unknown>(gridOf(control, 'grid.rowCount'), 'getTotalRecordCount');
-      if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) throw invalidResult('grid.rowCount');
+      if (!isInteger(count) || count < 0) throw invalidResult('grid.rowCount');
       return count;
     },
     refresh: () => { call(control, 'refresh'); },

@@ -1,4 +1,4 @@
-import { DataverseError, type CallerIdentity, type EntraObjectId, type Guid } from '../index.js';
+import { DataverseError, type CallerIdentity, type EntraObjectId, type Guid } from '../base.js';
 
 /** `batch` is the outer multipart request: it carries authentication only. Every embedded request receives the caller header itself (planning/39). */
 export type CallerRouteProfile = 'raw' | 'web-api' | 'search' | 'batch';

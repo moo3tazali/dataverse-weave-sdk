@@ -1,7 +1,7 @@
 /** Private query plans for generated composable collection Functions. */
 import { compileQuery, joinQuery, type RowCodec } from '../read/compile.js';
 import { asDescriptor, registryOf as readRegistryOf } from '../read/descriptor.js';
-import { isDataverseError } from '../index.js';
+import { isDataverseError } from '../base.js';
 import { queryError } from '../read/errors.js';
 import { QueryBuilderImpl } from '../read/plan.js';
 import type { OperationDescriptor, OperationType } from './types.js';

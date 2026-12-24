@@ -13,6 +13,9 @@
 export type AnyFormDescriptor = FormDescriptor<AnyEntityDescriptorShape, FormMembers>;
 
 // @public
+export function app<Schema>(host: Pick<Xrm.XrmStatic, 'App' | 'Utility'>, schema: Schema): AppModule;
+
+// @public
 export interface AppModule {
     getCurrentProperties(options?: HostExecutionOptions): Promise<AppProperties>;
     readonly notifications: AppNotificationsModule;
@@ -206,6 +209,9 @@ export interface ControlSpec<Attribute extends string = string> {
 export type ControlType = 'standard' | 'iframe' | 'kbsearch' | 'lookup' | 'choices' | 'notes' | 'choice' | 'quickform' | 'formcomponent' | 'subgrid' | 'timercontrol' | 'timelinewall' | 'webresource' | `customcontrol:${string}` | `customsubgrid:${string}`;
 
 // @public
+export function copilot(host: object): CopilotModule;
+
+// @public
 export type CopilotActionHandler = (actionContext: unknown) => unknown;
 
 // @public
@@ -233,10 +239,21 @@ export interface CopilotPromptOptions extends HostExecutionOptions {
     readonly gptId?: string;
 }
 
+// Warning: (ae-forgotten-export) The symbol "ClientEngine" needs to be exported by the entry point xrm.d.ts
 // Warning: (ae-forgotten-export) The symbol "Capability" needs to be exported by the entry point xrm.d.ts
 //
 // @public
-export function createMobileOffline<Schema, const Caps extends readonly Capability[] = []>(context: XrmContext<Schema, Caps>): MobileOfflineStore<Schema>;
+export type CoreXrmContext<Schema = unknown, Engines extends readonly ClientEngine[] = [], Caps extends readonly Capability[] = []> = Omit<XrmContext<Schema, Caps>, 'client'> & {
+    readonly client: CoreClient<Schema, Engines, Caps>;
+};
+
+// @public
+export function createCoreXrmContext<Schema, const Engines extends readonly ClientEngine[] = [], const Caps extends readonly Capability[] = []>(options: XrmContextOptions<Schema, Caps> & {
+    readonly engines?: Engines;
+}): CoreXrmContext<Schema, Engines, Caps>;
+
+// @public
+export function createMobileOffline<Schema, const Caps extends readonly Capability[] = []>(context: Omit<XrmContext<Schema, Caps>, 'client'>): MobileOfflineStore<Schema>;
 
 // @public
 export function createXrmContext<Schema, const Caps extends readonly Capability[] = []>(options: XrmContextOptions<Schema, Caps>): XrmContext<Schema, Caps>;
@@ -246,6 +263,12 @@ export interface CurrencyReference {
     readonly id: Guid<'transactioncurrency'>;
     readonly name?: string;
 }
+
+// @public
+export function currentUser(host: XrmGlobalHost): UserModule;
+
+// @public
+export function currentUserId(host: XrmUserHost): Guid<'systemuser'>;
 
 // @public
 export interface CustomPage {
@@ -262,12 +285,17 @@ export type DataLoadHandler = Xrm.Events.DataLoadEventHandler;
 export interface DataverseClient<Schema = unknown, Caps extends readonly Capability[] = []> {
     // Warning: (ae-forgotten-export) The symbol "ActivitiesModule" needs to be exported by the entry point xrm.d.ts
     readonly activities: ActivitiesModule<Schema>;
-    // Warning: (ae-forgotten-export) The symbol "EntityDescriptorIn" needs to be exported by the entry point xrm.d.ts
+    // Warning: (ae-forgotten-export) The symbol "ReferenceOnly" needs to be exported by the entry point xrm.d.ts
+    // Warning: (ae-forgotten-export) The symbol "KeepsHandle" needs to be exported by the entry point xrm.d.ts
     // Warning: (ae-forgotten-export) The symbol "EntityHandle" needs to be exported by the entry point xrm.d.ts
     // Warning: (ae-forgotten-export) The symbol "CapabilityMethods" needs to be exported by the entry point xrm.d.ts
+    // Warning: (ae-forgotten-export) The symbol "LookupReferenceHasNoHandle" needs to be exported by the entry point xrm.d.ts
+    entity<Reference extends ReferenceOnly>(descriptor: Reference): KeepsHandle<Reference> extends true ? EntityHandle<Schema, Reference> & CapabilityMethods<Caps, Schema, Reference> : LookupReferenceHasNoHandle;
+    // Warning: (ae-forgotten-export) The symbol "EntityDescriptorIn" needs to be exported by the entry point xrm.d.ts
     entity<Descriptor extends EntityDescriptorIn<Schema>>(descriptor: Descriptor): EntityHandle<Schema, Descriptor> & CapabilityMethods<Caps, Schema, Descriptor>;
     // Warning: (ae-forgotten-export) The symbol "EntityNameOf" needs to be exported by the entry point xrm.d.ts
     // Warning: (ae-forgotten-export) The symbol "EntitiesOfSchema" needs to be exported by the entry point xrm.d.ts
+    entity<Name extends EntityNameOf<Schema>>(name: Name & (EntitiesOfSchema<Schema>[Name] extends ReferenceOnly ? unknown : never)): KeepsHandle<EntitiesOfSchema<Schema>[Name]> extends true ? EntityHandle<Schema, EntitiesOfSchema<Schema>[Name]> & CapabilityMethods<Caps, Schema, EntitiesOfSchema<Schema>[Name]> : LookupReferenceHasNoHandle;
     entity<Name extends EntityNameOf<Schema>>(name: Name): EntityHandle<Schema, EntitiesOfSchema<Schema>[Name]> & CapabilityMethods<Caps, Schema, EntitiesOfSchema<Schema>[Name]>;
     // Warning: (ae-forgotten-export) The symbol "FetchXmlModule" needs to be exported by the entry point xrm.d.ts
     readonly fetchXml: FetchXmlModule<Schema>;
@@ -333,6 +361,9 @@ export interface DefineForm {
 
 // @public
 export const defineForm: DefineForm;
+
+// @public
+export function device(host: Pick<Xrm.XrmStatic, 'Device'>): DeviceModule;
 
 // @public
 export interface DeviceFile {
@@ -419,6 +450,9 @@ export interface EditableGridRow<Key extends string = string> {
 export type EditableGridValue = string | number | boolean | Date | null | readonly number[] | readonly EditableGridLookupValue[];
 
 // @public
+export function encoding(host: Pick<Xrm.XrmStatic, 'Encoding'>): EncodingModule;
+
+// @public
 export interface EncodingModule {
     htmlAttributeEncode(value: string): string;
     htmlDecode(value: string): string;
@@ -455,6 +489,9 @@ export type EntityRef<Entity extends string> = Entity extends string ? {
     readonly entity: Entity;
     readonly id: Guid<Entity>;
 } : never;
+
+// @public
+export function environment(host: XrmGlobalHost): EnvironmentModule;
 
 // @public
 export interface EnvironmentModule {
@@ -782,6 +819,9 @@ export interface KnowledgeBaseSearchMembers {
 }
 
 // @public
+export function loading(host: XrmLoadingHost): LoadingModule;
+
+// @public
 export interface LoadingModule {
     close(): void;
     run<Result>(message: string, work: () => Result | PromiseLike<Result>): Promise<Result>;
@@ -888,6 +928,9 @@ export interface MultiChoiceField<Domain extends string, Values extends number =
     readonly kind: 'multichoice';
     setValue(value: readonly (ChoiceValue<Domain, Values> | ChoiceWrite<Domain>)[] | null, options?: SetOptions): void;
 }
+
+// @public
+export function navigation<Schema>(host: Pick<Xrm.XrmStatic, 'Navigation'>, schema: Schema): NavigationModule<Schema>;
 
 // @public
 export interface NavigationItemHandle {
@@ -1008,6 +1051,12 @@ export interface OpenFormResult {
 
 // @public
 export type OpenSearchOutcome = 'opened' | 'not-opened' | 'not-found';
+
+// @public
+export function openUrl(host: XrmNavigationHost, url: string, options?: DialogSize): void;
+
+// @public
+export function organization(host: XrmGlobalHost): OrganizationModule;
 
 // @public
 export interface OrganizationModule {
@@ -1441,6 +1490,9 @@ export interface UserRole {
 }
 
 // @public
+export function utility<Schema>(host: Pick<Xrm.XrmStatic, 'Utility'>, schema: Schema): UtilityModule<Schema>;
+
+// @public
 export interface UtilityModule<Schema = unknown> {
     getAllowedStatusTransitions<Entity extends EntityDescriptorIn<Schema>>(entity: Entity, statusCode: StatusInput<Entity>, options?: HostExecutionOptions): Promise<readonly StatusValue<Entity>[]>;
     getEntityMainFormDescriptor(entity: EntityDescriptorIn<Schema>, options?: HostExecutionOptions & {
@@ -1499,11 +1551,45 @@ export type XrmContextOptions<Schema, Caps extends readonly Capability[] = []> =
     readonly origin?: string | undefined;
 };
 
+// @public
+export interface XrmGlobalHost {
+    readonly Utility: {
+        getGlobalContext(): unknown;
+    };
+}
+
+// @public
+export interface XrmLoadingHost {
+    readonly Utility: {
+        showProgressIndicator(message: string): void;
+        closeProgressIndicator(): void;
+    };
+}
+
+// @public
+export interface XrmNavigationHost {
+    readonly Navigation: {
+        openUrl(url: string, options?: DialogSize): void;
+    };
+}
+
+// @public
+export interface XrmUserHost extends XrmGlobalHost {
+    readonly Utility: {
+        getGlobalContext(): {
+            readonly userSettings: {
+                readonly userId: string;
+            };
+        };
+    };
+}
+
 // Warnings were encountered during analysis:
 //
 // dist/schema/types.d.ts:320:5 - (ae-forgotten-export) The symbol "EntityHeader" needs to be exported by the entry point xrm.d.ts
 // dist/xrm/descriptor-types.d.ts:157:5 - (ae-undocumented) Missing documentation for "__call".
 // dist/xrm/descriptor-types.d.ts:162:9 - (ae-forgotten-export) The symbol "Names" needs to be exported by the entry point xrm.d.ts
+// dist/xrm/types.d.ts:1913:5 - (ae-forgotten-export) The symbol "CoreClient" needs to be exported by the entry point xrm.d.ts
 
 // (No @packageDocumentation comment for this package)
 

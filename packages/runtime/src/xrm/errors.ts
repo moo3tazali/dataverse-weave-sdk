@@ -2,7 +2,7 @@
  * Stable XRM error codes. Every failure is the one DataverseError family with `feature: 'xrm'`; messages are SDK-authored, fixed text.
  * Nothing host-provided (field values, ids, notification text, URLs, native error objects) is ever put in an error or a diagnostic.
  */
-import { DataverseError, type ErrorKind, type ErrorOutcome } from '../index.js';
+import { DataverseError, type ErrorKind, type ErrorOutcome } from '../base.js';
 
 /** Code -> [base kind, message]. Capability and membership drift is `configuration`, rejected caller input `query`, a host result that breaks its documented shape `mapping`. */
 const CODES = {

@@ -6,7 +6,7 @@
  */
 import { applied, call, callbackAsync, isObject, part, read, registration, write } from './host.js';
 import { capabilityUnavailable, invalidResult, invalidArgument } from './errors.js';
-import { isNativeDate, isText, signalOf } from './values.js';
+import { isInteger, isNativeDate, isRecord, isText, signalOf } from './values.js';
 import type { ProcessDisplayState, ProcessInstanceSummary, ProcessModule, ProcessOutcome, ProcessReference, ProcessResult, ProcessStage, ProcessStatus, ProcessSummary, StageStatus } from './types.js';
 import type { ProcessInstanceRecord, ProcessStatusResult, ProcessStep, ProcessStepProgress, ProcessStepUpdate } from './types-process.js';
 
@@ -27,7 +27,7 @@ function oneOf<Value extends string>(value: unknown, allowed: readonly string[],
   return value as Value;
 }
 function integer(value: unknown, operation: string): number {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value)) throw invalidResult(operation);
+  if (!isInteger(value)) throw invalidResult(operation);
   return value;
 }
 /** Every item of a host collection, in order. A missing item inside the count is HOST_RESULT_INVALID. */
@@ -135,7 +135,7 @@ function instanceRecordOf(value: unknown, operation: string): ProcessInstanceRec
  * gapped keys, and missing fields are `HOST_RESULT_INVALID`.
  */
 function instanceRecordsOf(value: unknown, operation: string): readonly ProcessInstanceRecord[] {
-  if (!isObject(value) || Array.isArray(value)) throw invalidResult(operation);
+  if (!isRecord(value)) throw invalidResult(operation);
   const keys = Object.keys(value);
   if (keys.length > 0 && keys.every((key) => /^(0|[1-9]\d*)$/.test(key))) {
     keys.forEach((key, index) => { if (key !== String(index)) throw invalidResult(operation); });

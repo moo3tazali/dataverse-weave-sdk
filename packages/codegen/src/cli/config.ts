@@ -1,7 +1,7 @@
 import { lstat, open, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { fail } from '../errors.js';
-import { IR_FORM_LIMITS, LOGICAL_NAME, type FormIr } from '../ir/schema.js';
+import { IR_FORM_LIMITS, type FormIr } from '../ir/schema.js';
 import { readFormConfig } from '../forms/manual.js';
 import type { FormXmlSource } from '../forms/formxml.js';
 import { isInside } from '../fs/safety.js';
@@ -10,12 +10,12 @@ import { compareCodeUnits } from '../util/json.js';
 import { OPERATION_LIMITS } from '../operations/ir.js';
 import { OPERATION_ENTRY_PATTERN } from '../operations/normalize.js';
 import type { NamingMode } from '../metadata/wire.js';
+import { readReverseLinks, readScopes, readSelections, type ReverseLinks, type Scopes, type Selections } from '../emit/scopes.js';
+import { checkKeys, invalid, isRec } from './validate.js';
 
 export const DEFAULT_CONFIG_NAME = 'dataverse.config.json';
 const MAX_CONFIG_BYTES = 256 * 1024;
-const MAX_ENTITIES = 1_000;
-const TOP_LEVEL = ['workspaceRoot', 'output', 'state', 'entities', 'naming', 'connection', 'forms', 'operations', 'jsdoc'];
-const CREDENTIAL_KEY = /(secret|password|passwd|credential|authorization|bearer|apikey|api_key|accesstoken|access_token|refreshtoken|privatekey|certificate)|^token$/i;
+const TOP_LEVEL = ['workspaceRoot', 'output', 'state', 'entities', 'reverseLinks', 'naming', 'connection', 'forms', 'operations', 'jsdoc', 'scopes'];
 /** Portable environment-variable names: letters, digits and underscore, not starting with a digit. */
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 
@@ -37,7 +37,14 @@ export interface CodegenConfig {
   readonly workspaceRoot: string;
   readonly output: string;
   readonly state: string;
+  /** Logical names of the selected tables, sorted. The snapshot holds all of their columns and relationships. */
   readonly entities: readonly string[];
+  /** The members to emit per table. Present only when at least one table is narrowed. */
+  readonly selections?: Selections;
+  /** Present only when the config leaves out one-to-many relationships: `false`, or the names of those to keep. */
+  readonly reverseLinks?: ReverseLinks;
+  /** Extra self-contained outputs under `scopes/<name>`. */
+  readonly scopes?: Scopes;
   /** Manual form declarations (P6); normalized and sorted, correlated with the entities later. */
   readonly forms?: readonly FormIr[];
   /** Forms whose membership comes from a FormXML file (P8). Present only when at least one form names a `formXml` file. */
@@ -55,17 +62,6 @@ export interface CodegenConfig {
 }
 
 export interface ConfigOverrides { readonly output?: string; readonly stateDirectory?: string }
-
-const invalid = (path_: string, reason: string) => fail('configuration', 'CODEGEN_CONFIG_INVALID', `Config is invalid at ${path_}: ${reason}.`);
-type Rec = Record<string, unknown>;
-const isRec = (value: unknown): value is Rec => typeof value === 'object' && value !== null && !Array.isArray(value);
-
-function checkKeys(value: Rec, allowed: readonly string[], at: string): void {
-  for (const key of Object.keys(value)) {
-    if (CREDENTIAL_KEY.test(key)) throw fail('configuration', 'CODEGEN_CONFIG_CREDENTIALS', `Config field ${at}${key} looks like a credential. Codegen config never holds credentials; use connection.fromEnv or an auth provider module instead.`);
-    if (!allowed.includes(key)) throw invalid(`${at}${key}`, 'unknown field');
-  }
-}
 
 function pathValue(value: unknown, at: string): string {
   if (typeof value !== 'string' || value.length === 0 || value.length > 1_024 || value.includes('\0')) throw invalid(at, 'expected a non-empty path string');
@@ -105,14 +101,11 @@ export async function loadConfig(configPath: string, overrides: ConfigOverrides 
     if (parsed.state.directory !== undefined) stateValue = pathValue(parsed.state.directory, 'state.directory');
   }
   if (overrides.stateDirectory !== undefined) stateValue = pathValue(overrides.stateDirectory, '--state-directory');
-  if (!Array.isArray(parsed.entities) || parsed.entities.length === 0 || parsed.entities.length > MAX_ENTITIES) throw invalid('entities', 'expected a non-empty array of entity logical names');
-  const entities: string[] = [];
-  for (const [index, entry] of parsed.entities.entries()) {
-    if (typeof entry !== 'string' || !LOGICAL_NAME.test(entry) || entry.length > 128) throw invalid(`entities[${index}]`, 'expected an entity logical name');
-    entities.push(entry);
-  }
-  entities.sort(compareCodeUnits);
-  for (let index = 1; index < entities.length; index += 1) if (entities[index] === entities[index - 1]) throw invalid('entities', 'duplicate entity selection');
+  const selections = readSelections(parsed.entities, 'entities');
+  const entities = Object.keys(selections);
+  const narrowed = Object.values(selections).some((selection) => Object.keys(selection).length > 0);
+  const reverseLinks = readReverseLinks(parsed.reverseLinks, 'reverseLinks');
+  const scopes = parsed.scopes === undefined ? undefined : readScopes(parsed.scopes);
   const naming = readNaming(parsed.naming);
   const connection = parsed.connection === undefined ? undefined : readConnection(parsed.connection, configDir);
   const forms = await readForms(parsed.forms, configDir, workspaceRoot);
@@ -125,6 +118,9 @@ export async function loadConfig(configPath: string, overrides: ConfigOverrides 
     output: path.resolve(configDir, outputValue),
     state: path.resolve(configDir, stateValue),
     entities,
+    ...(narrowed ? { selections } : {}),
+    ...reverseLinks,
+    ...(scopes === undefined ? {} : { scopes }),
     naming,
     ...(forms === undefined ? {} : { forms: forms.manual }),
     ...(forms === undefined || forms.sources.length === 0 ? {} : { formXmlSources: forms.sources }),

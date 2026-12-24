@@ -4,7 +4,7 @@
  * member is the stable HOST_CAPABILITY_UNAVAILABLE error instead of a raw TypeError. Host exceptions and rejections are normalized
  * to HOST_OPERATION_FAILED without exposing the native error.
  */
-import { isDataverseError } from '../index.js';
+import { isDataverseError } from '../base.js';
 import { hostOutcome, xrmError, capabilityUnavailable, invalidResult, invalidArgument } from './errors.js';
 
 /** Removes a handler that the SDK registered on the host. It removes that exact handler once; calling it again does nothing. */

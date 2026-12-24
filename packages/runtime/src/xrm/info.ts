@@ -1,12 +1,12 @@
 /** User, organization and environment evidence from the documented global context. Missing or malformed host data fails; no value is fabricated. */
 import { call, callAsync, part, read as member } from './host.js';
 import { invalidResult, invalidArgument } from './errors.js';
-import { asGuid, guidOf, isNativeDate, isText, signalOf } from './values.js';
-import type { SecurityRolePrivilegeInfo } from './types.js';
+import { globalContext, readCurrentUserId } from './current-user.js';
+import { asGuid, guidOf, isInteger, isNativeDate, isText, signalOf } from './values.js';
+import type { EnvironmentModule, OrganizationModule, SecurityRolePrivilegeInfo, UserModule } from './types.js';
+import type { XrmGlobalHost } from './current-user.js';
 
 type Rec = Readonly<Record<string, unknown>>;
-
-export const globalContext = (host: unknown): unknown => call(part(host, 'Utility'), 'getGlobalContext');
 
 /** `isOffline()` of the host client context; the data client is online-only and checks this before any request. */
 export function hostOffline(host: unknown): boolean {
@@ -16,8 +16,7 @@ export function hostOffline(host: unknown): boolean {
 
 /* Host value predicates and the one check. Every getter reads a host member, passes it through `want` with its predicate, and fails with HOST_RESULT_INVALID for its own operation. */
 const isBool = (value: unknown): value is boolean => typeof value === 'boolean';
-const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
-const isInteger = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value);
+const isCount = (value: unknown): value is number => isInteger(value) && value >= 0;
 const textOf = (max: number) => (value: unknown): value is string => isText(value, max);
 const want = <Value>(value: unknown, ok: (value: unknown) => value is Value, operation: string): Value => {
   if (!ok(value)) throw invalidResult(operation);
@@ -29,7 +28,7 @@ const required = <Value>(value: Value | undefined, operation: string): Value => 
 };
 
 const FORM_FACTORS = ['unknown', 'desktop', 'tablet', 'phone'] as const;
-const isFormFactor = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 3;
+const isFormFactor = (value: unknown): value is number => isCount(value) && value <= 3;
 const isClientState = (value: unknown): value is 'Online' | 'Offline' => value === 'Online' || value === 'Offline';
 const ADVANCED_SETTINGS = ['MaxChildIncidentNumber', 'MaxIncidentMergeNumber'] as const;
 
@@ -38,6 +37,36 @@ function lookupOf(value: unknown, operation: string): { readonly id: string; rea
   const id = required(guidOf(member(value, 'id', operation)), operation);
   const name = member(value, 'name', operation);
   return Object.freeze({ id, ...(isText(name, 1_024) ? { name } : {}) });
+}
+
+/**
+ * Binds only the user capabilities to the supplied host. Values are read on access.
+ *
+ * @param host - The host object, normally `Xrm`. Only `Utility` is used.
+ * @returns The module that `context.user` returns.
+ */
+export function currentUser(host: XrmGlobalHost): UserModule {
+  return createUser(host) as unknown as UserModule;
+}
+
+/**
+ * Binds the organization capabilities to the supplied host. Values are read on access.
+ *
+ * @param host - The host object, normally `Xrm`. Only `Utility` is used.
+ * @returns The module that `context.organization` returns.
+ */
+export function organization(host: XrmGlobalHost): OrganizationModule {
+  return createOrganization(host) as unknown as OrganizationModule;
+}
+
+/**
+ * Binds the environment capabilities to the supplied host. Values are read on access.
+ *
+ * @param host - The host object, normally `Xrm`. Only `Utility` is used.
+ * @returns The module that `context.environment` returns.
+ */
+export function environment(host: XrmGlobalHost): EnvironmentModule {
+  return createEnvironment(host) as unknown as EnvironmentModule;
 }
 
 export function createUser(host: unknown): Rec {
@@ -49,7 +78,7 @@ export function createUser(host: unknown): Rec {
       if (!Array.isArray(found) || found.length > 10_000 || !found.every(textOf(256))) throw invalidResult('user.securityRolePrivileges');
       return Object.freeze([...found]);
     },
-    get id() { return required(guidOf(read('userId')), 'user.id'); },
+    get id() { return readCurrentUserId(host); },
     get name() { return want(read('userName'), textOf(1_024), 'user.name'); },
     get languageId() { return want(read('languageId'), isCount, 'user.languageId'); },
     get isRTL() { return want(read('isRTL'), isBool, 'user.isRTL'); },

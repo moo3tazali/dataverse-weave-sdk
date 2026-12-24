@@ -4,7 +4,7 @@
  * same view parameter, origin and resource. Loaded lazily on first use.
  */
 import { LosslessNumber } from 'lossless-json';
-import type { ErrorFeature } from '../index.js';
+import type { ErrorFeature } from '../base.js';
 import type { ReadContext } from '../internal/read-context.js';
 import { asDescriptor, type DescriptorView } from '../read/descriptor.js';
 import { joinQuery } from '../read/compile.js';

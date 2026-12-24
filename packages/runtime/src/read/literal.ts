@@ -2,7 +2,7 @@
  * The single canonical OData literal serializer. Every value that reaches a URL passes through here exactly once,
  * after category validation against the generated field descriptor. Nothing else may build literal text.
  */
-import { decimal, int64 } from '../index.js';
+import { decimal, int64 } from '../base.js';
 import { isDateOnlyText, isInstantText, isWallClockText } from '../internal/temporal.js';
 import { queryError } from './errors.js';
 

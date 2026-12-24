@@ -4,7 +4,7 @@
  * parser), takes no client (so it can be configured on one without circularity), and exposes nothing that can be implemented
  * against: the client consumes it through a package-private symbol. It is not a bulk-read or batching API.
  */
-import { DataverseError } from '../index.js';
+import { DataverseError } from '../base.js';
 import { LONG_QUERY, LONG_URL_CHARS, type LongQueryCapability, type LongQueryExecutor, type LongReadEncoded, type LongReadHead, type LongReadSpec } from '../internal/long-query.js';
 import { batchError } from './errors.js';
 import { MimeParseError, parseBatchResponse } from './mime-reader.js';

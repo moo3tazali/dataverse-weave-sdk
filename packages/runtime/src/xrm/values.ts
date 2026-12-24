@@ -1,5 +1,5 @@
 /** Host value normalization: brace-delimited host GUIDs, lookup values and validated primitives. Pure functions; no host access. */
-import type { EntityRef, Guid } from '../index.js';
+import type { EntityRef, Guid } from '../base.js';
 import { xrmError, type XrmErrorCode, invalidArgument } from './errors.js';
 import { checkSignal, isObject, type HostExecutionOptions } from './host.js';
 
@@ -50,10 +50,28 @@ export function onlyKeys(value: object, allowed: readonly string[], operation: s
   for (const key of Reflect.ownKeys(value)) if (typeof key !== 'string' || !allowed.includes(key)) throw invalidArgument(operation);
 }
 
+type Rec = Readonly<Record<string, unknown>>;
+export const isRecord = (value: unknown): value is Rec => isObject(value) && !Array.isArray(value);
+/** A finite number: `Number.isFinite` and `Number.isSafeInteger` are false for every value that is not a number. */
+export const isNumber = (value: unknown): value is number => Number.isFinite(value);
+export const isInteger = (value: unknown): value is number => Number.isSafeInteger(value);
+
+/** An options object with no key outside `allowed`. */
+export function record(value: unknown, allowed: readonly string[], operation: string): Rec {
+  if (!isRecord(value) || typeof value === 'function') throw invalidArgument(operation);
+  onlyKeys(value, allowed, operation);
+  return value;
+}
+export function optionalNumber(value: unknown, operation: string): number | undefined {
+  if (value !== undefined && (!isNumber(value) || value < 0)) throw invalidArgument(operation);
+  return value;
+}
+export const defined = (entries: Rec): Record<string, unknown> => Object.fromEntries(Object.entries(entries).filter(([, value]) => value !== undefined));
+
 /** The one `{ signal? }` options shape every host call accepts: anything else is rejected before the host is called. */
 export function signalOf(options: unknown, operation: string): AbortSignal | undefined {
   if (options === undefined) return undefined;
-  if (!isObject(options) || Array.isArray(options)) throw invalidArgument(operation);
+  if (!isRecord(options)) throw invalidArgument(operation);
   onlyKeys(options, ['signal'], operation);
   return checkSignal((options as HostExecutionOptions).signal, operation);
 }

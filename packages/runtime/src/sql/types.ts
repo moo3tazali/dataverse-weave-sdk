@@ -4,7 +4,7 @@
  * The phantom `~sql` members are REQUIRED in the declarations (no value ever has them at run time). This is hardening: an optional phantom member is the one way a structurally forged object could satisfy a column
  * shape under TypeScript's default optional-property semantics. The operand phantom is invariant: explicit unknown or wider holders cannot erase correlation. Its four generic parameters are unchanged; exact generic helpers, genuine union operands, nullable reads and branded categories remain supported. Previously unsafe explicit widening now fails to compile.
  */
-import type { Guid, UnscopedGuid } from '../index.js';
+import type { Guid, UnscopedGuid } from '../base.js';
 import type {
   EntityDescriptorIn, ExecutionOptions, FilterOperandValue, NameOf, Page, PrimaryIdOf, Selector, TargetDescriptorOfRelationship, ValueOf,
 } from '../read/types.js';
@@ -47,8 +47,8 @@ type NonNullProof<Descriptor, Key, Optional extends boolean> = Key extends Prima
 
 type OrderedKind = 'string' | 'integer' | 'double' | 'bigint' | 'decimal' | 'money' | 'datetime';
 type NumericKind = 'integer' | 'double' | 'bigint' | 'decimal' | 'money';
-type SumValue<Kind> = Kind extends 'decimal' | 'money' ? import('../index.js').DecimalString | null : Kind extends 'bigint' ? import('../index.js').Int64String | null : number | null;
-type AverageValue<Kind> = Kind extends 'decimal' | 'money' | 'integer' | 'bigint' ? import('../index.js').DecimalString | null : number | null;
+type SumValue<Kind> = Kind extends 'decimal' | 'money' ? import('../base.js').DecimalString | null : Kind extends 'bigint' ? import('../base.js').Int64String | null : number | null;
+type AverageValue<Kind> = Kind extends 'decimal' | 'money' | 'integer' | 'bigint' ? import('../base.js').DecimalString | null : number | null;
 type RelationshipsOf<Descriptor> = Descriptor extends { readonly relationships: infer Relationships } ? Relationships : never;
 /** A generated relationship descriptor of the source (many-to-many is rejected before any request). */
 type JoinRelationship<Descriptor> = RelationshipsOf<Descriptor>[keyof RelationshipsOf<Descriptor>] & { readonly kind: 'many-to-one' | 'one-to-many' | 'many-to-many'; readonly target: { readonly logicalName: string } };

@@ -1,4 +1,4 @@
-import { DataverseError } from '../index.js';
+import { DataverseError } from '../base.js';
 
 const VERSION = /^v\d+\.\d+$/;
 const ENCODED_SEPARATOR = /%(?:2f|5c|2e)/i;

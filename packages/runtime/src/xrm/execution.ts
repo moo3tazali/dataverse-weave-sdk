@@ -5,7 +5,7 @@
  */
 import { applied, call, has, isObject, read } from './host.js';
 import { xrmError, invalidResult, invalidArgument, capabilityUnavailable } from './errors.js';
-import { isText } from './values.js';
+import { isInteger, isText } from './values.js';
 import { PROCESS_STATUSES, stageOf } from './process.js';
 import type { PostSaveResult, ProcessStage, ProcessStatus } from './types.js';
 
@@ -54,7 +54,7 @@ export function createExecution(context: unknown): Readonly<Record<string, unkno
       const found = call<unknown>(context, 'getEventArgs');
       if (!has(found, 'getSaveMode')) return undefined;
       const mode = call<unknown>(found, 'getSaveMode');
-      if (typeof mode !== 'number' || !Number.isSafeInteger(mode)) throw invalidResult('execution.saveMode');
+      if (!isInteger(mode)) throw invalidResult('execution.saveMode');
       return mode;
     },
     preventDefault: () => { call(args('execution.preventDefault'), 'preventDefault'); },
@@ -89,7 +89,7 @@ export function createExecution(context: unknown): Readonly<Record<string, unkno
     /* `getDepth()` is the handler order (0 first), a non-negative safe integer; anything else is HOST_RESULT_INVALID. */
     getDepth(): number {
       const depth = call<unknown>(context, 'getDepth');
-      if (typeof depth !== 'number' || !Number.isSafeInteger(depth) || depth < 0) throw invalidResult('execution.getDepth');
+      if (!isInteger(depth) || depth < 0) throw invalidResult('execution.getDepth');
       return depth;
     },
     /* Shared variables are typed by the caller: the key is a non-empty string of at most 256 characters, the value is whatever the host stores. */

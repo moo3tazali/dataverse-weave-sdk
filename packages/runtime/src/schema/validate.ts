@@ -1,5 +1,5 @@
 import { isPlainRecord } from '../internal/plain-record.js';
-import { DataverseError } from '../index.js';
+import { DataverseError } from '../base.js';
 
 export const SCHEMA_LIMITS = Object.freeze({ maxEntities: 5_000, maxFieldsPerEntity: 5_000, maxRelationshipsPerEntity: 5_000, maxChoiceMembers: 10_000, maxNameLength: 128 });
 
@@ -40,6 +40,7 @@ function text(value: unknown, pattern: RegExp, path: string): string {
 
 function header(value: unknown, path: string): HeaderShape {
   const source = record(value, path);
+  if (source.referenceOnly !== undefined && source.referenceOnly !== true) throw schemaInvalid(path, 'invalid reference marker');
   if (source.primaryNameField !== undefined) text(source.primaryNameField, LOGICAL_NAME, `${path}.primaryNameField`);
   return {
     logicalName: text(source.logicalName, LOGICAL_NAME, `${path}.logicalName`),

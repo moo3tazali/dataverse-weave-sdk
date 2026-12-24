@@ -191,9 +191,10 @@ export interface ChangesetBuilder<Schema, Scope> {
 }
 
 // Warning: (ae-forgotten-export) The symbol "DataverseClient" needs to be exported by the entry point batch.d.ts
+// Warning: (ae-forgotten-export) The symbol "CoreClient" needs to be exported by the entry point batch.d.ts
 //
 // @public
-export function createBatch<Schema>(client: DataverseClient<Schema>): BatchClient<Schema>;
+export function createBatch<Schema>(client: DataverseClient<Schema> | CoreClient<Schema>): BatchClient<Schema>;
 
 // @public
 export interface CreateHandle<Entity extends string, Scope> {

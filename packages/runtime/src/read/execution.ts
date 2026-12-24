@@ -1,4 +1,4 @@
-import { DataverseError } from '../index.js';
+import { DataverseError } from '../base.js';
 import type { ExecutionOptions } from './types.js';
 
 const ALLOWED = new Set(['signal', 'timeoutMs', 'maxResponseBytes', 'formatted', 'retry']);
@@ -31,4 +31,15 @@ export function sharedOptions(options: ExecutionOptions & { readonly ifNoneMatch
   const { ifNoneMatch: _ignored, ...rest } = options as ExecutionOptions & { ifNoneMatch?: unknown };
   void _ignored;
   return rest;
+}
+
+/** The transport options of an `iterate` call (`signal`, `timeoutMs`, `maxResponseBytes`, `retry`), forwarded to each page request; the bounds stay with the iteration. */
+export function transportOf(options: unknown): ExecutionOptions | undefined {
+  if (typeof options !== 'object' || options === null) return undefined;
+  const picked: Record<string, unknown> = {};
+  for (const key of ['signal', 'timeoutMs', 'maxResponseBytes', 'retry'] as const) {
+    const value = (options as Record<string, unknown>)[key];
+    if (value !== undefined) picked[key] = value;
+  }
+  return picked as ExecutionOptions;
 }

@@ -130,6 +130,7 @@ jobs:
             if (pkg.license !== 'Apache-2.0') problems.push(id + ' must be licensed Apache-2.0');
           }
           if (codegen?.dependencies?.['dataverse-weave'] !== runtime?.version) problems.push('dataverse-weave-codegen must depend on dataverse-weave at exactly the runtime version');
+          if (!fs.existsSync('releases/' + runtime?.version + '.md')) problems.push('releases/' + runtime?.version + '.md must hold the release notes before anything is published');
           if (problems.length > 0) {
             for (const problem of problems) console.error('::error::' + problem);
             process.exit(1);
@@ -316,3 +317,33 @@ jobs:
             sleep 15
           done
           echo "both packages are on the registry with the certified integrity and dist-tag $DIST_TAG"
+  # Records the release on GitHub. It cannot publish: it has no id-token and no npm credentials. If it fails, rerun only this job; npm is not touched again.
+  github-release:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22.14.0
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: release-tarballs
+          path: tarballs
+      - name: Verify the digests of the approved tarballs
+        working-directory: tarballs
+        run: sha256sum --check SHA256SUMS
+      - name: Verify the published packages, their provenance and their signatures
+        env:
+          DIST_TAG: ${{ inputs.dist-tag }}
+        run: node scripts/github-release.mjs verify
+      - name: Create or confirm the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIST_TAG: ${{ inputs.dist-tag }}
+        run: node scripts/github-release.mjs release

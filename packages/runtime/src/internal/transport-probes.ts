@@ -1,4 +1,4 @@
-import type { Outcome, SafeResponseHead } from '../index.js';
+import type { Outcome, SafeResponseHead } from '../base.js';
 
 export type MutationProbeEvent = 'before-send-abort' | 'after-send-loss' | 'success-head' | 'http-failure' | 'body-failure-after-success-head';
 export function probeMutationOutcome(event: MutationProbeEvent): Outcome {

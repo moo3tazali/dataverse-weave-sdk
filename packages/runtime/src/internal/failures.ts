@@ -10,7 +10,7 @@ import {
   type SafeErrorDetails,
   type TokenInvalidationContext,
   type TransportFailure,
-} from '../index.js';
+} from '../base.js';
 import type { HttpResponse } from '../transport.js';
 import type { ServerErrorDetails } from '../server-error.js';
 import { attachServerError, hasServerCode, markSensitiveCode } from './server-evidence.js';

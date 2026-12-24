@@ -1,13 +1,12 @@
 /** Xrm.App: current properties, global notifications and side panes. Side panes exist only in browser Unified Interface; absence is a stable capability error. */
 import { call, callAsync, isObject, part, read, write } from './host.js';
-import { invalidArgument, invalidResult } from './errors.js';
-import { isText, onlyKeys, signalOf } from './values.js';
-import { globalContext } from './info.js';
+import { invalidArgument as bad, invalidResult } from './errors.js';
+import { isNumber, isText, record, signalOf } from './values.js';
+import { globalContext } from './current-user.js';
 import { navigateWith } from './navigation.js';
 
 type Rec = Readonly<Record<string, unknown>>;
 const LEVELS: Readonly<Record<string, number>> = { success: 1, error: 2, warning: 3, info: 4 };
-const bad = (operation: string) => invalidArgument(operation);
 const APP_TEXT = ['appId', 'displayName', 'uniqueName', 'url', 'webResourceId', 'webResourceName', 'welcomePageId', 'welcomePageName'] as const;
 
 export function createApp(host: object, entities: Rec): Rec {
@@ -21,8 +20,8 @@ export function createApp(host: object, entities: Rec): Rec {
       id,
       navigate: (page: unknown, options?: unknown) => navigateWith(entities, page, undefined, signalOf(options, 'sidePane.navigate'), pane, 'navigate', 'sidePane.navigate'),
       close: async (options?: unknown): Promise<void> => { await callAsync(signalOf(options, 'sidePane.close'), pane, 'close'); },
-      get width() { const width = read(pane, 'width', 'sidePane.width'); if (typeof width !== 'number' || !Number.isFinite(width)) throw invalidResult('sidePane.width'); return width; },
-      set width(value: unknown) { if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) throw bad('sidePane.width'); write(pane, 'width', value, 'sidePane.width'); },
+      get width() { const width = read(pane, 'width', 'sidePane.width'); if (!isNumber(width)) throw invalidResult('sidePane.width'); return width; },
+      set width(value: unknown) { if (!isNumber(value) || value <= 0) throw bad('sidePane.width'); write(pane, 'width', value, 'sidePane.width'); },
       get title() { const title = read(pane, 'title', 'sidePane.title'); if (typeof title !== 'string') throw invalidResult('sidePane.title'); return title; },
       set title(value: unknown) { if (typeof value !== 'string' || value.length > 5_000) throw bad('sidePane.title'); write(pane, 'title', value, 'sidePane.title'); },
       get hidden() { const hidden = read(pane, 'hidden', 'sidePane.hidden'); if (typeof hidden !== 'boolean') throw invalidResult('sidePane.hidden'); return hidden; },
@@ -45,9 +44,7 @@ export function createApp(host: object, entities: Rec): Rec {
   const notifications = Object.freeze({
     async show(input: unknown, options?: unknown): Promise<string> {
       const operation = 'app.notifications.show';
-      if (!isObject(input) || Array.isArray(input)) throw bad(operation);
-      onlyKeys(input, ['message', 'level', 'showCloseButton', 'action'], operation);
-      const { message, level, showCloseButton, action } = input as Rec;
+      const { message, level, showCloseButton, action } = record(input, ['message', 'level', 'showCloseButton', 'action'], operation);
       const act = action as Rec | undefined;
       if (!isText(message, 5_000) || typeof level !== 'string' || !Object.hasOwn(LEVELS, level) || (showCloseButton !== undefined && typeof showCloseButton !== 'boolean')) throw bad(operation);
       if (act !== undefined && (!isObject(act) || !isText(act.actionLabel, 256) || typeof act.eventHandler !== 'function')) throw bad(operation);
@@ -67,14 +64,13 @@ export function createApp(host: object, entities: Rec): Rec {
   const sidePanes = {
     async create(options?: unknown, hostOptions?: unknown): Promise<Rec> {
       const operation = 'sidePanes.create';
-      if (options !== undefined && (!isObject(options) || Array.isArray(options))) throw bad(operation);
-      if (options !== undefined) onlyKeys(options, ['title', 'imageSrc', 'paneId', 'canClose', 'width', 'hideHeader', 'isSelected', 'alwaysRender', 'keepBadgeOnSelect', 'hidden', 'badge'], operation);
+      const given = options === undefined ? {} : record(options, ['title', 'imageSrc', 'paneId', 'canClose', 'width', 'hideHeader', 'isSelected', 'alwaysRender', 'keepBadgeOnSelect', 'hidden', 'badge'], operation);
       /* The SDK initializer is read exactly once. That admitted value is validated, and the same primitive is used for initialization; the rest of the options never contain it, so the native input cannot re-read it. */
-      const { badge, ...nativeInput } = (options ?? {}) as Rec;
+      const { badge, ...nativeInput } = given;
       for (const flag of ['canClose', 'hideHeader', 'isSelected', 'alwaysRender', 'keepBadgeOnSelect', 'hidden']) if (nativeInput[flag] !== undefined && typeof nativeInput[flag] !== 'boolean') throw bad(operation);
       for (const text of ['title', 'imageSrc']) if (nativeInput[text] !== undefined && !isText(nativeInput[text], 2_048)) throw bad(operation);
       if (nativeInput.paneId !== undefined && !isText(nativeInput.paneId, 256)) throw bad(operation);
-      if ((nativeInput.width !== undefined && (typeof nativeInput.width !== 'number' || !Number.isFinite(nativeInput.width) || nativeInput.width <= 0)) || (badge !== undefined && typeof badge !== 'boolean' && (typeof badge !== 'number' || !Number.isFinite(badge)))) throw bad(operation);
+      if ((nativeInput.width !== undefined && (!isNumber(nativeInput.width) || nativeInput.width <= 0)) || (badge !== undefined && typeof badge !== 'boolean' && (!isNumber(badge)))) throw bad(operation);
       const pane = await callAsync(signalOf(hostOptions, operation), panes(), 'createPane', nativeInput);
       const handle = paneHandle(pane, operation);
       if (badge !== undefined) (handle as { badge: unknown }).badge = badge;

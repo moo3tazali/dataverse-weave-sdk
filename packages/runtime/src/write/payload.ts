@@ -4,7 +4,7 @@
  * their actual navigation and emits exact JSON text (Money, Decimal and Int64 stay validated number tokens, never a JS
  * number). Nothing here ever hands a caller object to JSON.stringify.
  */
-import { DataverseError, decimal, int64 } from '../index.js';
+import { DataverseError, decimal, int64 } from '../base.js';
 import { isDateOnlyText, isInstantText, isWallClockText } from '../internal/temporal.js';
 import { fieldByWire, type DescriptorView, type FieldView } from '../read/descriptor.js';
 import { queryError } from '../read/errors.js';

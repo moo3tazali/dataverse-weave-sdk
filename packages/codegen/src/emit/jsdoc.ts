@@ -1,4 +1,5 @@
 import type { AttributeIr, ChoiceMemberIr, EntityIr } from '../ir/schema.js';
+import type { ReverseLinks, Scopes, Selections } from './scopes.js';
 
 /**
  * Opt-in JSDoc for generated members. Off by default: with the option unset, no comment is emitted and the
@@ -9,6 +10,11 @@ import type { AttributeIr, ChoiceMemberIr, EntityIr } from '../ir/schema.js';
 export interface EmitOptions {
   /** Emit JSDoc on generated entity descriptors, columns and option members. Absent or false emits none. */
   readonly jsdoc?: boolean;
+  /** The members to emit per table; absent emits every member. */
+  readonly selections?: Selections | undefined;
+  /** Which one-to-many relationships to emit besides those a selection lists; absent emits every one. */
+  readonly reverseLinks?: ReverseLinks | undefined;
+  readonly scopes?: Scopes | undefined;
 }
 
 /** Longest metadata text written into one comment, in code points (surrogate pairs count once). */

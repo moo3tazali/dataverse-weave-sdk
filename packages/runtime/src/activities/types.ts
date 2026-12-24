@@ -4,7 +4,7 @@
  * ActivityParty is not a lookup: each party is an entity reference whose role (`from`, `to`, `cc`, `bcc`) becomes the activity party's
  * `participationtypemask` (1, 2, 3, 4). The targets each role accepts are listed here and enforced again at runtime before anything is sent.
  */
-import type { AnyEntityRef, BinarySource, EntityRef, Guid } from '../index.js';
+import type { AnyEntityRef, BinarySource, EntityRef, Guid } from '../base.js';
 
 /** Logical names an ActivityParty `partyid` may bind to through this module. */
 export type EmailPartyTarget = 'account' | 'contact' | 'equipment' | 'lead' | 'queue' | 'systemuser';

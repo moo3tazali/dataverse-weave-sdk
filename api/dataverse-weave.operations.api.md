@@ -8,9 +8,10 @@
 export type AnyOperationDescriptor = OperationDescriptor;
 
 // Warning: (ae-forgotten-export) The symbol "DataverseClient" needs to be exported by the entry point operations.d.ts
+// Warning: (ae-forgotten-export) The symbol "CoreClient" needs to be exported by the entry point operations.d.ts
 //
 // @public
-export function createOperations<Schema>(client: DataverseClient<Schema>): OperationsAdapter;
+export function createOperations<Schema>(client: DataverseClient<Schema> | CoreClient<Schema>): OperationsAdapter;
 
 // @public
 export interface FilterBuilder<Schema, Descriptor> {

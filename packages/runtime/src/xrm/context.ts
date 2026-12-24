@@ -7,13 +7,13 @@
 import { createDataverseClient } from '../client.js';
 import { createFetchTransport } from '../transport.js';
 import { organizationOrigin } from '../protocol/url.js';
-import { isDataverseError } from '../index.js';
+import { isDataverseError } from '../base.js';
 import { engineExports } from '../internal/lazy.js';
 import type { HttpRequest, HttpTransport } from '../transport.js';
 import type { BinaryHttpRequest } from '../files/types.js';
-import type { XrmContext, XrmContextOptions } from './types.js';
+import type { CoreXrmContext, XrmContext, XrmContextOptions } from './types.js';
 import type { Capability } from '../capability.js';
-import type { DataverseClient } from '../client.js';
+import { createCoreClient, type ClientConnectionOptions, type ClientEngine } from '../client-core.js';
 import { call, isObject } from './host.js';
 import { xrmError, invalidArgument } from './errors.js';
 import { createForm } from './form.js';
@@ -22,14 +22,16 @@ import { commandContext } from './command.js';
 import { editableGridRow } from './editable.js';
 import { createExecution } from './execution.js';
 import { createLoading } from './loading.js';
-import { createEnvironment, createOrganization, createUser, globalContext, hostOffline } from './info.js';
+import { createEnvironment, createOrganization, createUser, hostOffline } from './info.js';
+import { globalContext } from './current-user.js';
 import { createNavigation } from './navigation.js';
 import { createApp } from './app.js';
 import { createUtility } from './utility.js';
 import { createDevice } from './device.js';
 import { createEncoding } from './encoding.js';
+import { tablesOf } from './modules.js';
 import { createCopilot } from './copilot.js';
-import { entityShape } from './descriptor.js';
+import { registered } from './descriptor.js';
 
 type Rec = Readonly<Record<string, unknown>>;
 /** The entity descriptors a context was created with, by context: lets optional seams (`createMobileOffline`) check registration without a new context member. */
@@ -135,34 +137,53 @@ function sessionTransport(host: unknown, fetchImpl: typeof fetch): HttpTransport
  * @throws DataverseError `HOST_OPERATION_FAILED` when the host's global context call throws.
  */
 export function createXrmContext<Schema, const Caps extends readonly Capability[] = []>(options: XrmContextOptions<Schema, Caps>): XrmContext<Schema, Caps> {
+  return assemble(options, createDataverseClient) as XrmContext<Schema, Caps>;
+}
+
+/**
+ * {@link createXrmContext} with a core client: `context.client` has reads, writes, `raw` and only the listed engines. Every other member, check and error is the same.
+ * Use it in a single-file form script, where a bundler can then leave the other engines out.
+ *
+ * @example
+ * ```ts
+ * const context = createCoreXrmContext({ schema, engines: [searchEngine] });
+ * ```
+ * @param options - The options of `createXrmContext` plus `engines`, a list of engine constants from `dataverse-weave`. Omit `engines` for reads and writes only.
+ * @returns The frozen context.
+ * @throws DataverseError The errors of `createXrmContext`, and `CONFIG_INVALID` for an unknown or repeated engine.
+ */
+export function createCoreXrmContext<Schema, const Engines extends readonly ClientEngine[] = [], const Caps extends readonly Capability[] = []>(options: XrmContextOptions<Schema, Caps> & { readonly engines?: Engines }): CoreXrmContext<Schema, Engines, Caps> {
+  return assemble(options, createCoreClient) as unknown as CoreXrmContext<Schema, Engines, Caps>;
+}
+
+/** Resolves the host, the Fetch and the origin, and binds the façade to the client that `createClient` makes. The client factory is a parameter, so the core context does not reach the complete client. */
+function assemble(options: XrmContextOptions<unknown, readonly Capability[]>, createClient: (options: ClientConnectionOptions & { readonly schema: unknown }) => unknown): object {
   if (!isObject(options)) throw invalidArgument('createXrmContext');
-  const { xrm: explicitHost, fetch: explicitFetch, origin: explicitOrigin, schema, ...clientOptions } = options as XrmContextOptions<Schema, Caps> & Rec;
+  const { xrm: explicitHost, fetch: explicitFetch, origin: explicitOrigin, schema, ...clientOptions } = options as XrmContextOptions<unknown, readonly Capability[]> & Rec;
   const host = explicitHost !== undefined ? explicitHost : discoverHost();
   if (!isObject(host)) throw xrmError(explicitHost !== undefined ? 'XRM_ARGUMENT_INVALID' : 'HOST_CAPABILITY_UNAVAILABLE', 'createXrmContext');
   if (explicitFetch !== undefined && typeof explicitFetch !== 'function') throw invalidArgument('createXrmContext');
   const fetchImpl: typeof fetch = explicitFetch !== undefined ? explicitFetch as typeof fetch : defaultFetch();
   const url = trustedOrigin(host, explicitOrigin !== undefined ? explicitOrigin : discoverOrigin());
-  const client = createDataverseClient({ ...clientOptions, url, auth: { kind: 'session' }, transport: sessionTransport(host, fetchImpl as typeof fetch), schema }) as DataverseClient<Schema, Caps>;
-  const registered = ((schema as { readonly entities?: Rec } | null)?.entities ?? {}) as Rec;
+  const client = createClient({ ...clientOptions, url, auth: { kind: 'session' }, transport: sessionTransport(host, fetchImpl as typeof fetch), schema });
+  const entities = tablesOf(schema);
   /* The façade modules validate every input and host result at runtime; the public XrmContext type is their contract. This is the single boundary assertion. */
   const context: Record<string, unknown> = {
     client,
     native: host,
-    form: (executionContext: unknown, descriptor: unknown) => createForm(executionContext, descriptor, registered),
+    form: (executionContext: unknown, descriptor: unknown) => createForm(executionContext, descriptor, entities),
     grid(context: unknown, descriptor?: unknown) {
       const control = gridControl(context);
       if (descriptor === undefined) return createGrid(control);
-      const name = entityShape(descriptor).header.logicalName;
-      if (registered[name] !== descriptor) throw xrmError('FORM_SCHEMA_MISMATCH', 'grid');
-      return createGrid(control, name);
+      return createGrid(control, registered(entities, descriptor, 'grid'));
     },
-    navigation: createNavigation(host, registered),
+    navigation: createNavigation(host, entities),
     loading: createLoading(host),
     user: createUser(host),
     organization: createOrganization(host),
     environment: createEnvironment(host),
-    app: createApp(host, registered),
-    utility: createUtility(host, registered),
+    app: createApp(host, entities),
+    utility: createUtility(host, entities),
     device: createDevice(host),
     encoding: createEncoding(host),
     copilot: createCopilot(host),
@@ -171,6 +192,6 @@ export function createXrmContext<Schema, const Caps extends readonly Capability[
     editableGridRow: (executionContext: unknown, descriptor?: unknown) => editableGridRow(executionContext, descriptor),
   };
   const frozen = Object.freeze(context);
-  registries.set(frozen, registered);
-  return frozen as unknown as XrmContext<Schema, Caps>;
+  registries.set(frozen, entities);
+  return frozen;
 }

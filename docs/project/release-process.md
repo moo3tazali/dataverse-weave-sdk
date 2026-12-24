@@ -1,6 +1,6 @@
 # Release process
 
-This page describes how a version of `dataverse-weave` and `dataverse-weave-codegen` goes from a merged change to a package on npm, and how a bad release is recovered. The current public Beta is `0.1.0-beta.5` under the npm dist-tag `next`.
+This page describes how a version of `dataverse-weave` and `dataverse-weave-codegen` goes from a merged change to a package on npm, and how a bad release is recovered. The current public Beta is `0.1.0-beta.6` under the npm dist-tag `next`.
 
 ## Principles
 
@@ -31,7 +31,7 @@ A first release does not go straight to `latest`. It moves through private synth
 
 ## Publication
 
-This repository's `.github/workflows/release.yml` is the only publication path. It is triggered only by `workflow_dispatch`, with two inputs: `dist-tag` (`next`, the default, or `latest`) and `expected-sha`, the full 40-character commit the run must be built from. It has three jobs:
+This repository's `.github/workflows/release.yml` is the only publication path. It is triggered only by `workflow_dispatch`, with two inputs: `dist-tag` (`next`, the default, or `latest`) and `expected-sha`, the full 40-character commit the run must be built from. It has four jobs:
 
 1. `guard` refuses any run unless the repository is `dataverse-weave-sdk`, the ref is `refs/heads/main`, `expected-sha` is a full commit SHA, and it equals the dispatched commit.
 2. `build` runs `npm ci --ignore-scripts`, the type-check, `api:check`, the tests and the build, packs `dataverse-weave` and `dataverse-weave-codegen`, and lists the entries of each tarball into a file before checking it: the listing must be non-empty, must contain `package/package.json`, and may hold only allowlisted entries, with no source maps, tests or environment files. A corrupt or unreadable archive fails the run. It installs both tarballs into an empty consumer and runs `dvwe --help`, then records `SHA256SUMS`. The build also runs the production audit (`npm audit --omit=dev --audit-level=low`) and the policy-aware advisory audit over the lockfile and both packed tarballs; a failing or unclear result stops the run before publication. It holds no publishing credential.
@@ -44,6 +44,14 @@ This repository's `.github/workflows/release.yml` is the only publication path. 
 Publication uses npm trusted publishing with OpenID Connect, so no token is stored. A maintainer configures, once, on npmjs.com, a trusted publisher for each package that names the `dataverse-weave-sdk` repository, the workflow file `release.yml` and the environment `npm-release`. This workflow uses trusted publishing for `npm publish`. It does not use trusted publishing to move dist-tags. When a dist-tag still does not point to its version at the end of the verification, the run fails and prints the command for a maintainer to run interactively, with two-factor authentication: `npm dist-tag add <name>@<version> <tag>`. Trusted publishing needs npm 11.5.1 or later; the publish job pins npm 11.15.0, and that pin is re-verified at release time. `--provenance` links each package to the workflow run and commit, and it requires the `repository` field of the package to name the repository that built it.
 
 The distribution `build` job does not run the admission gate or the readiness check; it runs only the audits described above. Before a publication is dispatched, the owner confirms that a green certification run exists in the private repository for the exact source commit from which the distribution commit passed as `expected-sha` was exported.
+
+### The GitHub Release
+
+The fourth job, `github-release`, runs after `publish` succeeded. It has `contents: write`, and no access to npm publishing. `scripts/github-release.mjs` downloads both packages from the registry, compares them with the tarballs of the run, checks the signatures and the provenance (repository, workflow and commit), and then creates the tag and the release from `releases/<version>.md`. `build` stops early when that file is missing.
+
+The job never changes an existing tag or release. When the release already exists with the right commit, it does nothing, so it is safe to rerun. When this job fails, the packages are already published: rerun only this job. Do not rerun `publish`.
+
+npm also lists a version `0.0.0-stage` of both packages. It is a placeholder from the registration of the package names. It has no tag, no GitHub Release and no matching commit, so do not install it.
 
 ### The publication window
 

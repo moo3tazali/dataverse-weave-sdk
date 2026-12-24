@@ -19,6 +19,7 @@ Nothing in the generated folder talks to Dataverse. It is data and types, loaded
 | `./dataverse.generated/server.js` | **No** (imports `dataverse-weave/node`) | Node.js services, NestJS providers, CLIs, workers (`createClient()` reads `DATAVERSE_CONNECTION`). |
 | `./dataverse.generated/client.js` or `index.js` | Yes | Dataverse Web Resources, Vite dev/prod builds, standalone SPAs, Edge runtimes, or explicit `{ url, auth }` servers. |
 | `./dataverse.generated/xrm.js` | Yes (XRM host only) | Power Apps model-driven forms (`@types/xrm` required; exclude from backend `tsconfig.json`). |
+| `./dataverse.generated/scopes/<name>/index.js`, `server.js` or `xrm.js` | As above | One feature with its own tables, forms and engines; see [Feature scopes](feature-scopes.md). |
 | `./dataverse.generated/operations/index.js` | Yes | Importing generated operation descriptors individually outside `client.operations.*`. |
 
 ## Metadata facts in the descriptors

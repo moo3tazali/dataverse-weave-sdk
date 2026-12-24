@@ -1,9 +1,10 @@
-import { type CountResult, type ErrorFeature } from '../index.js';
+import { type CountResult, type ErrorFeature } from '../base.js';
 import type { ReadContext, ReadResponse } from '../internal/read-context.js';
 import type { ExpansionCodec, RowCodec } from './compile.js';
 import { mappingError } from './errors.js';
 import { loadEngine } from '../internal/lazy.js';
 import { ANNOTATION, isPlainRecord, mapRow, numberToken, type MapContext, type RelatedOwner } from './mapping.js';
+import type { QueryPlan } from './plan.js';
 import type { ExecutionOptions, ExpandedPaging, IterateOptions, Page } from './types.js';
 
 export const WEB_API_ROOT = '/api/data/v9.2/';
@@ -23,7 +24,10 @@ export interface PageSpec {
   readonly mapRows: (rows: readonly unknown[], ctx: MapContext) => readonly unknown[];
   /** Entity codec when rows are entity rows; enables expanded-collection paging evidence. */
   readonly codec?: RowCodec;
+  /** Runs a query plan; always present with `codec`. It is passed in because the iteration chunk must not import the module that loads it. */
+  readonly run?: RunPlan;
 }
+export type RunPlan = (context: ReadContext, plan: QueryPlan, execution: unknown, resource?: string) => Promise<Page<unknown>>;
 
 /** A continuation is an opaque SDK value: same origin, same resource, bounded, carrying a skip token. */
 export function validateContinuation(context: ReadContext, link: unknown, resourcePath: string, status: number, feature: ErrorFeature, pinned?: Readonly<Record<string, string>>): URL {
@@ -87,7 +91,7 @@ export function rowContext(context: ReadContext, spec: PageSpec, response: ReadR
     ...(response.requestId === undefined ? {} : { requestId: response.requestId }),
     ...(spec.codec ? {
       relatedPaging: (link: string, childCodec: RowCodec, owner: RelatedOwner): ExpandedPaging<unknown> => relatedSource(context, spec, link, childCodec, response.status, owner),
-      readRelated: async (expansion: ExpansionCodec, owner: RelatedOwner, options: IterateOptions | undefined) => (await loadEngine(() => import('./iterate.js'))).readRelated(context, expansion.plan, owner, spec.formatted, options),
+      readRelated: async (expansion: ExpansionCodec, owner: RelatedOwner, options: IterateOptions | undefined) => (await loadEngine(() => import('./iterate.js'))).readRelated(context, spec.run!, expansion.plan, owner, spec.formatted, options),
     } : {}),
   };
 }
@@ -152,15 +156,4 @@ export function iteratePages<Item>(first: () => Promise<Page<Item>>, options: It
 async function* iterateLazily<Item>(first: () => Promise<Page<Item>>, options: IterateOptions | undefined): AsyncGenerator<Item> {
   const { iterateGenerator } = await loadEngine(() => import('./iterate.js'));
   yield* iterateGenerator(first, options);
-}
-
-/** The transport options of an `iterate` call (`signal`, `timeoutMs`, `maxResponseBytes`, `retry`), forwarded to each page request; the bounds stay with the iteration. */
-export function transportOf(options: unknown): ExecutionOptions | undefined {
-  if (typeof options !== 'object' || options === null) return undefined;
-  const picked: Record<string, unknown> = {};
-  for (const key of ['signal', 'timeoutMs', 'maxResponseBytes', 'retry'] as const) {
-    const value = (options as Record<string, unknown>)[key];
-    if (value !== undefined) picked[key] = value;
-  }
-  return picked as ExecutionOptions;
 }

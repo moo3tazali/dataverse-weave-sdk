@@ -1,4 +1,4 @@
-import { DataverseError, type ErrorOutcome } from '../index.js';
+import { DataverseError, type ErrorOutcome } from '../base.js';
 import { deliverDiagnostic, type SafeDiagnosticEvent } from '../internal/diagnostics.js';
 import { DEFAULT_RETRY_POLICY, type InternalRetryPolicy, type RetryObservation } from './policy.js';
 

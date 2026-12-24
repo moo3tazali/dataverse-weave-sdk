@@ -1,4 +1,4 @@
-import type { AuthProvider, TokenRequestContext } from '../index.js';
+import type { AuthProvider, TokenRequestContext } from '../base.js';
 import type { SafeDiagnosticEvent } from './diagnostics.js';
 
 export type AuthDiagnosticEvent = Extract<SafeDiagnosticEvent, { readonly type: 'auth' }>;

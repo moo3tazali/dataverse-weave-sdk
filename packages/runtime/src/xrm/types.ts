@@ -2,7 +2,8 @@
  * Public handle and module types of the isolated /xrm entry. Declarations only: this file has no runtime and never reaches a bundle.
  * Host values stay host-native (numbers, Dates); the SDK adds correlation, never a second copy of the Client API declarations.
  */
-import type { ChoiceValue, ChoiceWrite, ClientConnectionOptions, DataverseClient, EntityRef, Guid, UnknownChoice } from '../index.js';
+import type { ChoiceValue, ChoiceWrite, ClientConnectionOptions, DataverseClient, EntityRef, Guid, UnknownChoice } from '../base.js';
+import type { ClientEngine, CoreClient } from '../client-core.js';
 import type { Capability } from '../capability.js';
 import type { AnyEntityDescriptorShape, ChoiceDomain, EntityOf, FieldsOf, LookupTargets } from '../schema/types.js';
 import type { EntityDescriptorIn, EntityNameOf } from '../read/types.js';
@@ -1841,6 +1842,11 @@ export interface XrmContext<Schema = unknown, Caps extends readonly Capability[]
    */
   execution<Context extends Xrm.Events.EventContext>(context: Context): ExecutionHandle<Context>;
 }
+/** The context of `createCoreXrmContext`: {@link XrmContext} whose `client` is a core client with only the installed engines. */
+export type CoreXrmContext<Schema = unknown, Engines extends readonly ClientEngine[] = [], Caps extends readonly Capability[] = []> = Omit<XrmContext<Schema, Caps>, 'client'> & {
+  /** The schema-bound data client with only the installed engines. It sends like the client of {@link XrmContext}. */
+  readonly client: CoreClient<Schema, Engines, Caps>;
+};
 export type { FormMembers, HostFieldKeys };
 export type { CopilotActionHandler, CopilotCurrentAgent, CopilotModule, CopilotPromptOptions, EncodingModule } from './types-app-services.js';
 export * from './types-controls.js';

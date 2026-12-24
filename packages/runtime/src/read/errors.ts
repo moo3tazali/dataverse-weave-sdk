@@ -1,4 +1,4 @@
-import { DataverseError, type ErrorFeature } from '../index.js';
+import { DataverseError, type ErrorFeature } from '../base.js';
 
 /** Pre-dispatch validation failure of a typed read: kind `query`, outcome `not-submitted`. */
 export function queryError(code: string, message: string, fieldPath?: readonly string[], feature: ErrorFeature = 'odata'): DataverseError {

@@ -80,7 +80,7 @@ describe('every dynamic import in the CommonJS build reads exports through the i
       // esbuild spells helper calls `(0, import_lazy.engineExports)(...)` in CommonJS.
       const unwrappedByCall = /engineExports\)?\(\s*await\s+$/.test(before);
       const unwrappedByThen = /^\s*\.then\(\s*(?:\(0,\s*)?(?:import_lazy\.)?engineExports\b/.test(after);
-      const loaderOfHelper = /\(\)\s*=>\s*$/.test(before) && /(?:loadEngine|engineModule|lazyModule)\)?\([^]*\(\)\s*=>\s*$/.test(before);
+      const loaderOfHelper = /\(\)\s*=>\s*$/.test(before) && /(?:loadEngine|engineModule|lazyModule|defineEngine)\)?\([^]*\(\)\s*=>\s*$/.test(before);
       return !unwrappedByCall && !unwrappedByThen && !loaderOfHelper;
     }).map(() => `${path.relative(dist, file)}:${index + 1}`);
   }));

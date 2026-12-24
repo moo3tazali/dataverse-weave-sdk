@@ -1,4 +1,4 @@
-import { DataverseError, type RegisteredDescriptors } from '../index.js';
+import { DataverseError, type RegisteredDescriptors } from '../base.js';
 import { dataGraph, deepFreeze, validateSchemaDefinition } from './validate.js';
 import type { AnyEntityDescriptorShape, Schema, SchemaDefinition, SchemaFacets } from './types.js';
 

@@ -4,13 +4,13 @@
  * organization is refused. The returned body is a guarded iterable: it re-checks cancellation and the timeout on every pull, validates that
  * each chunk is bytes, cancels the transport when the consumer stops early, and ends the request lifetime and diagnostics exactly once.
  */
-import { DataverseError, isDataverseError } from '../index.js';
+import { DataverseError, isDataverseError } from '../base.js';
 import {
   abortedError, finishRequestDiagnostic, finishRequestLifetime, getDataverseToken,
   requestHeaders, startRequestLifetime, validateResponseOrigin, waitForSignal, type ClientState, type RequestDiagnosticState, type RequestLifetime, type SendRequest,
 } from '../internal/request.js';
 import { httpError, invalidateRejectedToken, normalizeSendFailure } from '../internal/failures.js';
-import type { RawRequest } from '../client.js';
+import type { RawRequest } from '../client-core.js';
 import { deliverDiagnostic } from '../internal/diagnostics.js';
 import { engineExports } from '../internal/lazy.js';
 import { parseExactJson } from '../internal/exact-json.js';

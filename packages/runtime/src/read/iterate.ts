@@ -1,10 +1,9 @@
-import { DataverseError } from '../index.js';
+import { DataverseError } from '../base.js';
 import type { ReadContext } from '../internal/read-context.js';
-import { runPlan } from './entity.js';
 import { queryError } from './errors.js';
-import { validateExecutionOptions } from './execution.js';
+import { transportOf, validateExecutionOptions } from './execution.js';
 import type { RelatedOwner } from './mapping.js';
-import { transportOf } from './paging.js';
+import type { RunPlan } from './paging.js';
 import type { ChildPlan } from './plan.js';
 import type { ExecutionOptions, IterateOptions, Page } from './types.js';
 
@@ -64,7 +63,7 @@ export async function* iterateGenerator<Item>(first: () => Promise<Page<Item>>, 
  * `readAll` of an expanded collection. The inline rows and their link never prove a complete set, so the expansion's own plan runs again as a query of `<parent>/<navigation>` and is read to its last page.
  * A row that moves between pages while they are read is kept once, in its first position with its latest value.
  */
-export async function readRelated(context: ReadContext, plan: ChildPlan, owner: RelatedOwner, formatted: boolean, options: IterateOptions | undefined): Promise<readonly unknown[]> {
+export async function readRelated(context: ReadContext, runPlan: RunPlan, plan: ChildPlan, owner: RelatedOwner, formatted: boolean, options: IterateOptions | undefined): Promise<readonly unknown[]> {
   const first = (): Promise<Page<unknown>> => runPlan(context, { ...plan, count: false, aliases: new Map() }, { ...transportOf(options), formatted }, `${owner.set}(${owner.id})/${owner.navigation}`);
   const rows = new Map<unknown, unknown>();
   for await (const row of iterateGenerator(first, options, true)) rows.set((row as { readonly id: unknown }).id, row);

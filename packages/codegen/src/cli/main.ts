@@ -163,7 +163,7 @@ async function prepare(flags: Flags, io: CliEnvironment): Promise<Prepared> {
   if (flags.entity !== undefined) io.stdout(`entity: ${flags.entity} (targeted; the other tables come from the saved snapshot)\n`);
   for (const note of notes) io.stdout(`note: ${note}\n`);
   const serverVariable = config.connection !== undefined && 'fromEnv' in config.connection ? config.connection.fromEnv : DEFAULT_CONNECTION_VARIABLE;
-  return { config, roots, desired: buildDesiredState(ir, await priorReservations(roots), serverVariable, { jsdoc: config.jsdoc !== undefined }), mode: flags.offline ? 'offline snapshot' : 'live' };
+  return { config, roots, desired: buildDesiredState(ir, await priorReservations(roots), serverVariable, { jsdoc: config.jsdoc !== undefined, selections: config.selections, reverseLinks: config.reverseLinks, scopes: config.scopes }), mode: flags.offline ? 'offline snapshot' : 'live' };
 }
 
 /** Retired and current export names recorded by the last generation. Every mode reads them, so names resolve the same way everywhere. */

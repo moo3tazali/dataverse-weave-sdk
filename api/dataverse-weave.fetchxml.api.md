@@ -5,9 +5,10 @@
 ```ts
 
 // Warning: (ae-forgotten-export) The symbol "DataverseClient" needs to be exported by the entry point fetchxml.d.ts
+// Warning: (ae-forgotten-export) The symbol "CoreClient" needs to be exported by the entry point fetchxml.d.ts
 //
 // @public
-export function createFetchXmlClient<Schema>(client: DataverseClient<Schema>): FetchXmlClient<Schema>;
+export function createFetchXmlClient<Schema>(client: DataverseClient<Schema> | CoreClient<Schema>): FetchXmlClient<Schema>;
 
 // @public
 export function defineFetchResult<Item>(decode: (row: FetchRow, index: number) => Item): FetchResultDecoder<Item>;

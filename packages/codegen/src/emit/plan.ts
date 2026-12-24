@@ -17,6 +17,7 @@ import { emitForm, emitXrmFactory, planFormNames } from './forms.js';
 import { emitOperation, projectOperation } from './operations.js';
 import { operationKey } from '../operations/ir.js';
 import type { EmitOptions } from './jsdoc.js';
+import { projectRoot, projectScope, type ScopeEngine } from './scopes.js';
 
 export const MANIFEST_NAME = '.manifest.json';
 export const SNAPSHOT_NAME = 'schema.snapshot.json';
@@ -96,51 +97,71 @@ export function buildDesiredState(input: SchemaIr, prior: readonly ReservedName[
   for (const entity of ir.entities) headers.set(entity.logicalName, { logicalName: entity.logicalName, entitySetName: entity.entitySetName, primaryIdAttribute: entity.primaryIdAttribute });
   for (const target of ir.targets) headers.set(target.logicalName, target);
   const domainRefs = new Map<string, SourceRef>(ir.choices.map((choice) => [choice.id, new SourceRef((names.choices.get(choice.id) as { domain: string }).domain, domainValue(choice))]));
-  const context: ProjectionContext = { ir, names, headers, domainRefs };
-  const operationModels = new Map((ir.operations ?? []).map((operation) => [operationKey(operation), projectOperation(operation, headers)] as const));
-  const models = new Map<string, EntityModel>(ir.entities.map((entity) => [entity.logicalName, projectEntity(entity, context)]));
+  /** Every generated source file of one output (the root or a scope), in place of a fingerprint in `schema.ts`. */
+  const emit = (ir: SchemaIr, references: ReadonlySet<string> = new Set(), engines?: readonly ScopeEngine[]): Map<string, string> => {
+    const context: ProjectionContext = { ir, names, headers, domainRefs };
+    const operationModels = new Map((ir.operations ?? []).map((operation) => [operationKey(operation), projectOperation(operation, headers)] as const));
+    const models = new Map<string, EntityModel>(ir.entities.map((entity) => [entity.logicalName, projectEntity(entity, context)]));
 
-  // Validate the exact descriptor projection with the production runtime validator before any byte is emitted.
-  try {
-    createSchema({
-      abi: 1,
-      fingerprint: `sha256:${'0'.repeat(64)}`,
-      entities: Object.fromEntries(ir.entities.map((entity) => [entity.logicalName, toPlain(models.get(entity.logicalName))])),
-      ...(ir.facets?.email === undefined ? {} : { facets: facetsValue(ir.facets) }),
-      ...(ir.operations === undefined ? {} : { operations: Object.fromEntries((ir.operations).map((operation) => [(names.operations.get(operationKey(operation)) as { method: string }).method, operationModels.get(operationKey(operation))])) }),
-    } as never);
-  } catch (error) {
-    throw fail('generation', 'CODEGEN_SCHEMA_INVALID', `The projected schema failed runtime validation: ${(error as Error).message}`);
-  }
+    for (const name of references) models.get(name)!.header.referenceOnly = true;
 
-  const files = new Map<string, string>();
-  for (const entity of ir.entities) {
-    const entityNames = names.entities.get(entity.logicalName)!;
-    files.set(`entities/${entityNames.file}.ts`, emitEntity(entity, models.get(entity.logicalName)!, entityNames, names.choices, { jsdoc }));
-  }
-  const used = new Set(ir.entities.flatMap((entity) => entity.attributes.filter(emitsField).flatMap((attribute) => (attribute.domain === undefined ? [] : [attribute.domain]))));
-  const emittedChoices = ir.choices.filter((choice) => used.has(choice.id));
-  for (const choice of emittedChoices) files.set(`choices/${names.choices.get(choice.id)!.file}.ts`, emitChoice(choice, names.choices.get(choice.id)!, { jsdoc }));
-  for (const operation of ir.operations ?? []) {
-    const key = operationKey(operation);
-    const operationNames = names.operations.get(key)!;
-    files.set(`operations/${operationNames.file}.ts`, emitOperation(operationModels.get(key)!, operationNames, operation.result?.type.kind === 'collection' && operation.result.type.of.kind === 'entity' && operation.result.type.of.entity !== undefined ? names.entities.get(operation.result.type.of.entity) : undefined));
-  }
-  files.set('client.ts', emitClient());
-  files.set('server.ts', emitServer(serverVariable));
-  // Optional XRM output exists only when the consumer selects it (`forms` configured); the default index never imports it.
-  if (ir.forms !== undefined) {
-    const formNames = planFormNames(ir.forms);
-    for (const form of ir.forms) files.set(`forms/${(formNames.get(form.name) as { file: string }).file}.ts`, emitForm(form, formNames.get(form.name) as { descriptor: string; file: string }, names.entities, names.fieldKeys));
-    files.set('xrm.ts', emitXrmFactory());
-  }
-  if (ir.operations !== undefined) files.set('operations/index.ts', emitOperationsIndex(ir.operations, names));
-  files.set('index.ts', emitIndex(ir.entities, emittedChoices, names));
-  const schemaTemplate = emitSchema(ir.entities, names, ir.operations, ir.facets);
-  files.set('schema.ts', schemaTemplate);
+    // Validate the exact descriptor projection with the production runtime validator before any byte is emitted.
+    try {
+      createSchema({
+        abi: 1,
+        fingerprint: `sha256:${'0'.repeat(64)}`,
+        entities: Object.fromEntries(ir.entities.map((entity) => [entity.logicalName, toPlain(models.get(entity.logicalName))])),
+        ...(ir.facets?.email === undefined ? {} : { facets: facetsValue(ir.facets) }),
+        ...(ir.operations === undefined ? {} : { operations: Object.fromEntries((ir.operations).map((operation) => [(names.operations.get(operationKey(operation)) as { method: string }).method, operationModels.get(operationKey(operation))])) }),
+      } as never);
+    } catch (error) {
+      throw fail('generation', 'CODEGEN_SCHEMA_INVALID', `The projected schema failed runtime validation: ${(error as Error).message}`);
+    }
 
+    const files = new Map<string, string>();
+    for (const entity of ir.entities) {
+      const entityNames = names.entities.get(entity.logicalName)!;
+      files.set(`entities/${entityNames.file}.ts`, emitEntity(entity, models.get(entity.logicalName)!, entityNames, names.choices, { jsdoc }));
+    }
+    const used = new Set(ir.entities.flatMap((entity) => entity.attributes.filter(emitsField).flatMap((attribute) => (attribute.domain === undefined ? [] : [attribute.domain]))));
+    const emittedChoices = ir.choices.filter((choice) => used.has(choice.id));
+    for (const choice of emittedChoices) files.set(`choices/${names.choices.get(choice.id)!.file}.ts`, emitChoice(choice, names.choices.get(choice.id)!, { jsdoc }));
+    for (const operation of ir.operations ?? []) {
+      const key = operationKey(operation);
+      const operationNames = names.operations.get(key)!;
+      files.set(`operations/${operationNames.file}.ts`, emitOperation(operationModels.get(key)!, operationNames, operation.result?.type.kind === 'collection' && operation.result.type.of.kind === 'entity' && operation.result.type.of.entity !== undefined ? names.entities.get(operation.result.type.of.entity) : undefined));
+    }
+    const client = engines === undefined ? undefined : [...engines, ...(ir.operations === undefined ? [] : ['operations']), ...(ir.facets === undefined ? [] : ['activities'])].sort();
+    files.set('client.ts', emitClient(client));
+    files.set('server.ts', emitServer(serverVariable, client));
+    // Optional XRM output exists only when the consumer selects it (`forms` configured); the default index never imports it.
+    if (ir.forms !== undefined) {
+      const formNames = planFormNames(ir.forms);
+      for (const form of ir.forms) files.set(`forms/${(formNames.get(form.name) as { file: string }).file}.ts`, emitForm(form, formNames.get(form.name) as { descriptor: string; file: string }, names.entities, names.fieldKeys));
+      files.set('xrm.ts', emitXrmFactory(client));
+    }
+    if (ir.operations !== undefined) files.set('operations/index.ts', emitOperationsIndex(ir.operations, names));
+    files.set('index.ts', emitIndex(ir.entities.filter(entity => !references.has(entity.logicalName)), emittedChoices, names));
+    const schemaTemplate = emitSchema(ir.entities, names, ir.operations, ir.facets);
+    files.set('schema.ts', schemaTemplate);
+    return files;
+  };
+  const projected = options.selections !== undefined || options.reverseLinks !== undefined;
+  const files = emit(projected ? projectRoot(ir, options.selections ?? {}, options.reverseLinks) : ir);
+  const schemaTemplate = files.get('schema.ts')!;
+  for (const [name, scope] of Object.entries(options.scopes ?? {})) {
+    const projection = projectScope(ir, name, scope);
+    const scoped = emit(projection.ir, projection.references, scope.engines);
+    const hash = fingerprintOf(canonicalCompact({ abi: SCHEMA_ABI_VERSION, name, files: manifestEntries(scoped) }));
+    scoped.set('schema.ts', scoped.get('schema.ts')!.replace(FINGERPRINT_PLACEHOLDER, hash));
+    for (const [path, source] of scoped) files.set(`scopes/${name}/${path}`, source);
+    if (files.size > 20_000) throw fail('configuration', 'CODEGEN_CONFIG_INVALID', 'Scopes exceed the manifest file limit.');
+  }
   const snapshot = serializeSnapshot(ir);
-  const selection = selectionFingerprint(ir, jsdoc);
+  const baseSelection = selectionFingerprint(ir, jsdoc);
+  const selection = projected || options.scopes !== undefined
+    ? fingerprintOf(canonicalCompact({ baseSelection, ...(options.selections === undefined ? {} : { selections: options.selections }), ...(options.reverseLinks === undefined ? {} : { reverseLinks: options.reverseLinks }), ...(options.scopes === undefined ? {} : { scopes: options.scopes }) }))
+    : baseSelection;
   const generationFingerprint = fingerprintOf(canonicalCompact({
     generator: GENERATOR_VERSION,
     emitter: EMITTER_VERSION,

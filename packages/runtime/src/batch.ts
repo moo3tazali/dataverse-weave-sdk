@@ -3,8 +3,8 @@
  * root client has no `batch` member and never imports this module. A batch is bound to the one (possibly caller-bound) client it is
  * created from; every embedded request carries that client's caller header, the outer request carries authentication only.
  */
-import type { DataverseClient } from './client.js';
-import { DataverseError, isDataverseError } from './index.js';
+import type { CoreClient, DataverseClient } from './client-core.js';
+import { DataverseError, isDataverseError } from './base.js';
 import { CLIENT_CONTEXT } from './internal/context-key.js';
 import type { ReadContext, WriteContext } from './internal/read-context.js';
 import { guarded } from './write/execute.js';
@@ -53,11 +53,11 @@ function contextOf(client: unknown): WriteContext {
  *   }
  * }
  * ```
- * @param client - A client created by `createDataverseClient` or the generated `createClient`, or one derived with `withCaller`.
+ * @param client - A client created by `createDataverseClient`, `createCoreClient` or the generated `createClient`, or one derived with `withCaller`.
  * @returns A frozen batch client bound to `client`; a plan runs only on the batch client that built it.
  * @throws `DataverseError` of kind `configuration` with code `BATCH_CLIENT_INVALID` (outcome `not-submitted`) when `client` is not a Dataverse Weave client.
  */
-export function createBatch<Schema>(client: DataverseClient<Schema>): BatchClient<Schema> {
+export function createBatch<Schema>(client: DataverseClient<Schema> | CoreClient<Schema>): BatchClient<Schema> {
   const context = contextOf(client);
   const bound = (plan: unknown) => {
     const data = planOf(plan);

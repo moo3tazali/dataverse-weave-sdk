@@ -32,6 +32,13 @@ export function entityShape(value: unknown, ...path: string[]): EntityShape {
   return value;
 }
 
+/** The logical name of a descriptor that belongs to this context's schema. */
+export function registered(entities: Readonly<Record<string, unknown>>, descriptor: unknown, operation: string): string {
+  const name = entityShape(descriptor).header.logicalName;
+  if (entities[name] !== descriptor) throw xrmError('FORM_SCHEMA_MISMATCH', operation);
+  return name;
+}
+
 /** Own entries of a plain member map: bounded, no prototype keys, valid names. */
 function entries(value: unknown, section: string): [string, unknown][] {
   if (value === undefined) return [];

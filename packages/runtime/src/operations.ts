@@ -3,8 +3,8 @@
  * `client.operations.<name>(...)`; this subpath is for a hand-authored or dynamically chosen descriptor and for a deliberately raw operation.
  * Like `/batch`, it reaches the client only through its package-private context and is never part of the root graph.
  */
-import type { DataverseClient } from './client.js';
-import { DataverseError } from './index.js';
+import type { CoreClient, DataverseClient } from './client-core.js';
+import { DataverseError } from './base.js';
 import { CLIENT_CONTEXT } from './internal/context-key.js';
 import type { WriteContext } from './internal/read-context.js';
 import { loadEngine } from './internal/lazy.js';
@@ -26,11 +26,11 @@ function contextOf(client: unknown): WriteContext {
  * Binds the operation adapter to a client, for a hand-authored or dynamically chosen descriptor and for a deliberately raw operation. Normal applications call the generated `client.operations.<name>(...)` instead.
  * A client derived with `withCaller` keeps its caller. Actions and custom APIs are sent once and never retried; the engine loads on first use.
  *
- * @param client - A client created by `createDataverseClient` or the generated `createClient`.
+ * @param client - A client created by `createDataverseClient`, `createCoreClient` or the generated `createClient`.
  * @returns A frozen adapter with `execute` (a descriptor and its input) and `executeRaw` (an explicit request and decoder).
  * @throws `DataverseError` of kind `configuration` with code `OPERATIONS_CLIENT_INVALID` (outcome `not-submitted`) when `client` is not a Dataverse Weave client.
  */
-export function createOperations<Schema>(client: DataverseClient<Schema>): OperationsAdapter {
+export function createOperations<Schema>(client: DataverseClient<Schema> | CoreClient<Schema>): OperationsAdapter {
   const context = contextOf(client);
   const engine = () => loadEngine(() => import('./operations/engine.js'), 'operation');
   return Object.freeze({

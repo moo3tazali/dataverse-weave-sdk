@@ -4,7 +4,7 @@ Dataverse Weave is two npm packages released together. `dataverse-weave` is the 
 
 ## Release status
 
-Install the public Beta (`0.1.0-beta.5`) from npm using the `next` dist-tag.
+Install the public Beta (`0.1.0-beta.6`) from npm using the `next` dist-tag.
 
 ```sh
 npm install dataverse-weave@next

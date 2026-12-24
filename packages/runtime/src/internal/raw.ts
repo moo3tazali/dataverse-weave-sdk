@@ -3,8 +3,8 @@ import { copyServerError } from './server-evidence.js';
  * `client.raw.request`: the explicit escape hatch for validated relative Web API requests. It is its own chunk (loaded on first call) so
  * ordinary applications do not carry its validation in the startup graph; every request still runs the one `runRequest` pipeline.
  */
-import { DataverseError, isDataverseError } from '../index.js';
-import type { RawRequest, RawResponse } from '../client.js';
+import { DataverseError, isDataverseError } from '../base.js';
+import type { RawRequest, RawResponse } from '../client-core.js';
 import { abortedError, configurationError, runRequest, type ClientState } from './request.js';
 import { deliverDiagnostic } from './diagnostics.js';
 import { protectedHeaderError, userHeaders, validateHeader } from '../protocol/headers.js';

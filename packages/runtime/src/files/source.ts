@@ -3,7 +3,7 @@
  * Memory stays at one block (plus the caller's own chunk): a chunk at least as large as a block is sliced without copying, a smaller
  * chunk is accumulated into one reusable block buffer, and a zero-length chunk is skipped (a run of them is a malformed source).
  */
-import { DataverseError, type ErrorFeature } from '../index.js';
+import { DataverseError, type ErrorFeature } from '../base.js';
 import { queryError } from '../read/errors.js';
 
 /** Dataverse's own maximum file size (10 GiB); the shared 64 MiB response ceiling would make a legitimate download impossible. */

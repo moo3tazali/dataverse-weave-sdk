@@ -1,4 +1,4 @@
-import type { ReadRetryPolicy } from '../index.js';
+import type { ReadRetryPolicy } from '../base.js';
 
 export interface InternalRetryPolicy extends ReadRetryPolicy {
   readonly baseDelayMs: number;

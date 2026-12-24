@@ -1,5 +1,5 @@
 /** Historical Revision 3 mechanism probes; superseded public spelling and projection contracts are tested by revision4-freeze.ts. Do not implement from this file. */
-import type { EntityRef, Guid } from './index.js';
+import type { EntityRef, Guid } from './base.js';
 
 export type SchemaEntityName<Schema> = Extract<keyof Schema, string>;
 

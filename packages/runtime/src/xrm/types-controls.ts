@@ -2,7 +2,7 @@
  * Public member types of control handles beyond presentation: standard output members, choice, lookup, iframe, knowledge base search, timer and timeline.
  * Declarations only; the runtime lives in `control-ext.ts`. Each member is documented by the Client API control reference page it cites.
  */
-import type { ChoiceValue } from '../index.js';
+import type { ChoiceValue } from '../base.js';
 
 /** The control types `control.getControlType()` documents (controls reference, getControlType). */
 export type ControlType =

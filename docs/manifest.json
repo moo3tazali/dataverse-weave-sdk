@@ -345,6 +345,15 @@
     },
     {
       "group": "platform",
+      "page": "guides/feature-scopes.md",
+      "topics": [
+        "scopes",
+        "createCoreClient"
+      ],
+      "failure": true
+    },
+    {
+      "group": "platform",
       "page": "guides/performance-and-bundles.md",
       "topics": [
         "bundle",

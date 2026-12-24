@@ -1,5 +1,5 @@
 // Connection-string grammar (DW-AUTH-001). Internal: used only by node.ts fromConnectionString and by the runtime probes. Not part of any package entry.
-import { DataverseError as WeaveError } from '../index.js';
+import { DataverseError as WeaveError } from '../base.js';
 
 /** Placeholder-only shape of a connection string; never holds a real value. */
 export const CONNECTION_STRING_EXAMPLE = 'Url=https://<org>.crm.dynamics.com;AuthType=ClientSecret;TenantId=<tenant-guid>;ClientId=<client-guid>;ClientSecret=<client-secret>';

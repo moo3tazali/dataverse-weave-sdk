@@ -12,7 +12,7 @@ import { copyServerError } from '../internal/server-evidence.js';
  * the facet refuses the operation (`SCHEMA_FACT_MISSING`, `not-submitted`) instead of falling back to "any table". The identity of a persisted draft that a failed step leaves
  * behind is kept apart from the error (see `rememberFailure`), reachable only through the explicit `draftEvidence` accessor.
  */
-import { DataverseError, isDataverseError, type EntityRef } from '../index.js';
+import { DataverseError, isDataverseError, type EntityRef } from '../base.js';
 import { emailFacetOf } from '../schema/facts.js';
 import type { ReadResponse, WriteContext } from '../internal/read-context.js';
 import { blocksOf, validateUpload } from '../files/source.js';

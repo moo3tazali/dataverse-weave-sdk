@@ -1,4 +1,4 @@
-import type { ErrorKind } from '../index.js';
+import type { ErrorKind } from '../base.js';
 import type { HttpRequest } from '../transport.js';
 
 /**

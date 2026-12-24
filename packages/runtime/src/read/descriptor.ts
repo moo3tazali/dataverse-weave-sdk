@@ -1,5 +1,5 @@
 /** Internal, runtime-shaped view of a generated descriptor. The public types stay literal; the runtime reads this shape. */
-import type { DataverseError, ErrorFeature } from '../index.js';
+import type { DataverseError, ErrorFeature } from '../base.js';
 import { queryError } from './errors.js';
 import type { FieldLike } from './literal.js';
 

@@ -3,7 +3,7 @@
  * core client never retains Search. Wire spellings are isolated in `./wire.ts`; Search never reuses the OData AST,
  * the OData continuation machinery or the caller-impersonation header (the read executor rejects the latter).
  */
-import { DataverseError, type CountResult, type ErrorFeature } from '../index.js';
+import { DataverseError, type CountResult, type ErrorFeature } from '../base.js';
 import { parseExactJson } from '../internal/exact-json.js';
 import type { ReadContext, ReadResponse } from '../internal/read-context.js';
 import { asDescriptor, fieldByWire, keyOfWire, resolveField, type DescriptorView, type FieldView } from '../read/descriptor.js';

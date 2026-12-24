@@ -4,7 +4,7 @@
  * record), and a row-version check is not enforced where Dataverse reports concurrency off. A table whose kind the schema does not establish is NOT a standard table: it is refused for the
  * guarantees that need a verified kind, and allowed for plain single-record writes, whose conditions the server enforces.
  */
-import { DataverseError, type ErrorFeature } from '../index.js';
+import { DataverseError, type ErrorFeature } from '../base.js';
 import type { DescriptorView } from '../read/descriptor.js';
 import { tableCapabilities, tableProfileOf } from '../schema/facts.js';
 

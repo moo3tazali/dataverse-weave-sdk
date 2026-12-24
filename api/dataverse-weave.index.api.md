@@ -5,6 +5,9 @@
 ```ts
 
 // @public
+export const activitiesEngine: ClientEngine<'activities'>;
+
+// @public
 export interface ActivitiesModule<Schema = unknown> {
     readonly email: EmailModule<Schema>;
 }
@@ -12,9 +15,9 @@ export interface ActivitiesModule<Schema = unknown> {
 // @public
 export interface AggregateBuilder<Descriptor, Groups extends string = never, Measures extends object = {}> {
     readonly '~readState'?: readonly [Groups, Measures];
-    // Warning: (ae-forgotten-export) The symbol "AverageValue" needs to be exported by the entry point index.d.ts
+    // Warning: (ae-forgotten-export) The symbol "AverageValue_2" needs to be exported by the entry point index.d.ts
     average<Key extends NumericKey<Descriptor>, const Alias extends string>(field: Selector<Key>, alias: AggregateAliasOk<Alias, Groups, Measures>): AggregateBuilder<Descriptor, Groups, Measures & {
-        readonly [Name in Alias]: AverageValue<FieldOfKey<Descriptor, Key>>;
+        readonly [Name in Alias]: AverageValue_2<FieldOfKey<Descriptor, Key>>;
     }>;
     count<const Alias extends string>(alias: AggregateAliasOk<Alias, Groups, Measures>): AggregateBuilder<Descriptor, Groups, Measures & {
         readonly [Name in Alias]: number;
@@ -36,10 +39,10 @@ export interface AggregateBuilder<Descriptor, Groups extends string = never, Mea
     }>;
     // Warning: (ae-forgotten-export) The symbol "NumericKey" needs to be exported by the entry point index.d.ts
     // Warning: (ae-forgotten-export) The symbol "AggregateAliasOk" needs to be exported by the entry point index.d.ts
-    // Warning: (ae-forgotten-export) The symbol "SumValue" needs to be exported by the entry point index.d.ts
+    // Warning: (ae-forgotten-export) The symbol "SumValue_2" needs to be exported by the entry point index.d.ts
     // Warning: (ae-forgotten-export) The symbol "FieldOfKey" needs to be exported by the entry point index.d.ts
     sum<Key extends NumericKey<Descriptor>, const Alias extends string>(field: Selector<Key>, alias: AggregateAliasOk<Alias, Groups, Measures>): AggregateBuilder<Descriptor, Groups, Measures & {
-        readonly [Name in Alias]: SumValue<FieldOfKey<Descriptor, Key>>;
+        readonly [Name in Alias]: SumValue_2<FieldOfKey<Descriptor, Key>>;
     }>;
 }
 
@@ -253,6 +256,14 @@ export interface ClientConnectionOptions {
 }
 
 // @public
+export interface ClientEngine<Name extends ClientEngineName = ClientEngineName> {
+    readonly name: Name;
+}
+
+// @public
+export type ClientEngineName = 'search' | 'sql' | 'views' | 'fetchXml' | 'activities' | 'operations';
+
+// @public
 export interface CollectionRelationshipHandle<Schema, Descriptor, Rel extends RelationshipDescriptor<string>> extends RelationshipIdentity<Descriptor, 'collection'> {
     // Warning: (ae-forgotten-export) The symbol "TargetNameOfRel" needs to be exported by the entry point index.d.ts
     // Warning: (ae-forgotten-export) The symbol "NameOf" needs to be exported by the entry point index.d.ts
@@ -278,6 +289,15 @@ export interface ConditionalReadOptions extends ExecutionOptions {
     readonly ifNoneMatch?: Etag;
 }
 
+// Warning: (ae-forgotten-export) The symbol "Installed" needs to be exported by the entry point index.d.ts
+//
+// @public
+export type CoreClient<Schema = unknown, Engines extends readonly ClientEngine[] = [], Caps extends readonly Capability[] = []> = Pick<DataverseClient<Schema, Caps>, 'entity' | 'raw' | {
+    [Key in ClientEngineName]: Installed<Engines, Key>;
+}[ClientEngineName]> & {
+    withCaller(caller: CallerIdentity): CoreClient<Schema, Engines, Caps>;
+};
+
 // @public
 export type CountResult = {
     readonly certainty: 'exact';
@@ -291,6 +311,13 @@ export type CountResult = {
     readonly value?: number;
     readonly reason: 'limit-metadata-missing' | 'not-provided' | 'unsupported';
 };
+
+// @public
+export function createCoreClient<Schema, const Engines extends readonly ClientEngine[] = [], const Caps extends readonly Capability[] = []>(options: ClientConnectionOptions & {
+    readonly schema: Schema;
+    readonly engines?: Engines;
+    readonly capabilities?: Caps;
+}): CoreClient<Schema, Engines, Caps>;
 
 // @public
 export function createDataverseClient<Schema, const Caps extends readonly Capability[] = []>(options: ClientConnectionOptions & {
@@ -332,11 +359,16 @@ export function createSchema<const Entities extends Readonly<Record<string, AnyE
 // @public
 export interface DataverseClient<Schema = unknown, Caps extends readonly Capability[] = []> {
     readonly activities: ActivitiesModule<Schema>;
-    // Warning: (ae-forgotten-export) The symbol "EntityDescriptorIn" needs to be exported by the entry point index.d.ts
+    // Warning: (ae-forgotten-export) The symbol "ReferenceOnly" needs to be exported by the entry point index.d.ts
+    // Warning: (ae-forgotten-export) The symbol "KeepsHandle" needs to be exported by the entry point index.d.ts
     // Warning: (ae-forgotten-export) The symbol "CapabilityMethods" needs to be exported by the entry point index.d.ts
+    // Warning: (ae-forgotten-export) The symbol "LookupReferenceHasNoHandle" needs to be exported by the entry point index.d.ts
+    entity<Reference extends ReferenceOnly>(descriptor: Reference): KeepsHandle<Reference> extends true ? EntityHandle<Schema, Reference> & CapabilityMethods<Caps, Schema, Reference> : LookupReferenceHasNoHandle;
+    // Warning: (ae-forgotten-export) The symbol "EntityDescriptorIn" needs to be exported by the entry point index.d.ts
     entity<Descriptor extends EntityDescriptorIn<Schema>>(descriptor: Descriptor): EntityHandle<Schema, Descriptor> & CapabilityMethods<Caps, Schema, Descriptor>;
     // Warning: (ae-forgotten-export) The symbol "EntityNameOf" needs to be exported by the entry point index.d.ts
     // Warning: (ae-forgotten-export) The symbol "EntitiesOfSchema" needs to be exported by the entry point index.d.ts
+    entity<Name extends EntityNameOf<Schema>>(name: Name & (EntitiesOfSchema<Schema>[Name] extends ReferenceOnly ? unknown : never)): KeepsHandle<EntitiesOfSchema<Schema>[Name]> extends true ? EntityHandle<Schema, EntitiesOfSchema<Schema>[Name]> & CapabilityMethods<Caps, Schema, EntitiesOfSchema<Schema>[Name]> : LookupReferenceHasNoHandle;
     entity<Name extends EntityNameOf<Schema>>(name: Name): EntityHandle<Schema, EntitiesOfSchema<Schema>[Name]> & CapabilityMethods<Caps, Schema, EntitiesOfSchema<Schema>[Name]>;
     readonly fetchXml: FetchXmlModule<Schema>;
     readonly operations: OperationsModule<Schema>;
@@ -634,6 +666,9 @@ export interface FetchResultDecoder<Item> {
 export type FetchRow = Readonly<Record<string, unknown>>;
 
 // @public
+export const fetchXmlEngine: ClientEngine<'fetchXml'>;
+
+// @public
 export interface FetchXmlModule<Schema> {
     query<const Descriptor extends EntityDescriptorIn<Schema>, Item>(options: FetchXmlQueryOptions<Descriptor, Item>): Promise<FetchPage<Item>>;
 }
@@ -898,6 +933,9 @@ export interface NoDuplicateDetectionOptions {
 export type OperationMethod<Descriptor, Schema = unknown> = [OperationQueryOf<Descriptor, Schema>] extends [never] ? UncomposedOperationMethod<Descriptor> : ComposedMethod<Descriptor, Schema> & UncomposedOperationMethod<Descriptor>;
 
 // @public
+export const operationsEngine: ClientEngine<'operations'>;
+
+// @public
 export type OperationsModule<Schema> = {
     readonly [Name in keyof OperationsOf<Schema>]: OperationMethod<OperationsOf<Schema>[Name], Schema>;
 };
@@ -1032,8 +1070,8 @@ export interface RecordHandle<Descriptor, Schema = unknown> {
     readonly kind: 'record';
     // Warning: (ae-forgotten-export) The symbol "RelationshipValue" needs to be exported by the entry point index.d.ts
     relationship<const Rel extends RelationshipValue<Descriptor>>(relationship: Rel): RelationshipHandleOf<Schema, Descriptor, Rel>;
-    // Warning: (ae-forgotten-export) The symbol "RelationshipsOf" needs to be exported by the entry point index.d.ts
-    relationship<const Key extends RelationshipKey<Descriptor>>(key: Key): RelationshipHandleOf<Schema, Descriptor, RelationshipsOf<Descriptor>[Key]>;
+    // Warning: (ae-forgotten-export) The symbol "RelationshipsOf_2" needs to be exported by the entry point index.d.ts
+    relationship<const Key extends RelationshipKey<Descriptor>>(key: Key): RelationshipHandleOf<Schema, Descriptor, RelationshipsOf_2<Descriptor>[Key]>;
 }
 
 // @public
@@ -1248,6 +1286,9 @@ export type SearchDocument<Scopes extends readonly unknown[]> = {
     [Index in keyof Scopes]: DocumentOfScope<Scopes[Index]>;
 }[number];
 
+// @public
+export const searchEngine: ClientEngine<'search'>;
+
 // Warning: (ae-forgotten-export) The symbol "SearchHitOfScope" needs to be exported by the entry point index.d.ts
 //
 // @public
@@ -1433,8 +1474,8 @@ export interface SingleRelationshipHandle<Schema, Descriptor, Rel extends Relati
 export interface SqlBuilder<Schema, Row extends object = {}> {
     readonly '~sql': Row;
     and(...predicates: readonly [SqlPredicate, ...SqlPredicate[]]): SqlPredicate;
-    // Warning: (ae-forgotten-export) The symbol "AverageValue_2" needs to be exported by the entry point index.d.ts
-    average<Value, Operand, Kind extends NumericKind>(column: SqlColumn<Value, boolean, Operand, Kind>): SqlAggregate<AverageValue_2<Kind>>;
+    // Warning: (ae-forgotten-export) The symbol "AverageValue" needs to be exported by the entry point index.d.ts
+    average<Value, Operand, Kind extends NumericKind>(column: SqlColumn<Value, boolean, Operand, Kind>): SqlAggregate<AverageValue<Kind>>;
     between<Operand, Kind extends OrderedKind>(column: SqlColumn<unknown, boolean, Operand, Kind>, low: NoInfer<Operand>, high: NoInfer<Operand>): SqlPredicate;
     // Warning: (ae-forgotten-export) The symbol "SqlColumnKey" needs to be exported by the entry point index.d.ts
     // Warning: (ae-forgotten-export) The symbol "SqlColumn" needs to be exported by the entry point index.d.ts
@@ -1483,8 +1524,8 @@ export interface SqlBuilder<Schema, Row extends object = {}> {
     // Warning: (ae-forgotten-export) The symbol "SqlRowOf" needs to be exported by the entry point index.d.ts
     select<const Selection extends Readonly<Record<string, SqlExpression>>>(selection: Selection): SqlBuilder<Schema, SqlRowOf<Selection>>;
     // Warning: (ae-forgotten-export) The symbol "NumericKind" needs to be exported by the entry point index.d.ts
-    // Warning: (ae-forgotten-export) The symbol "SumValue_2" needs to be exported by the entry point index.d.ts
-    sum<Value, Operand, Kind extends NumericKind>(column: SqlColumn<Value, boolean, Operand, Kind>): SqlAggregate<SumValue_2<Kind>>;
+    // Warning: (ae-forgotten-export) The symbol "SumValue" needs to be exported by the entry point index.d.ts
+    sum<Value, Operand, Kind extends NumericKind>(column: SqlColumn<Value, boolean, Operand, Kind>): SqlAggregate<SumValue<Kind>>;
     where(predicate: SqlPredicate): SqlBuilder<Schema, Row>;
 }
 
@@ -1492,6 +1533,9 @@ export interface SqlBuilder<Schema, Row extends object = {}> {
 export type SqlBuilderRow<Builder> = Builder extends {
     readonly '~sql': infer Row;
 } ? Row : never;
+
+// @public
+export const sqlEngine: ClientEngine<'sql'>;
 
 // @public
 export interface SqlModule<Schema> {
@@ -1644,6 +1688,9 @@ export interface UserViews<Schema> {
     // Warning: (ae-forgotten-export) The symbol "UserViewDefinition" needs to be exported by the entry point index.d.ts
     list(options?: UserViewListOptions<Schema>): Promise<Page<UserViewDefinition>>;
 }
+
+// @public
+export const viewsEngine: ClientEngine<'views'>;
 
 // @public
 export interface ViewsModule<Schema> {

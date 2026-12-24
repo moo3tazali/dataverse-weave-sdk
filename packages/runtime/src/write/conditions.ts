@@ -4,7 +4,7 @@
  * update-only guard and the duplicate-detection header. Callers never supply these headers. A keyed create-only upsert
  * sends no condition at all: it is a POST whose key uniqueness the server enforces.
  */
-import { DataverseError, type ErrorFeature } from '../index.js';
+import { DataverseError, type ErrorFeature } from '../base.js';
 import type { ExecutionOptions } from '../read/types.js';
 import { validateExecutionOptions } from '../read/execution.js';
 import { queryError } from '../read/errors.js';

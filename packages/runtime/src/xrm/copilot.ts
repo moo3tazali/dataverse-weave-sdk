@@ -5,7 +5,7 @@
  */
 import { applied, callAsync, checkSignal, isObject, part, read as member } from './host.js';
 import { invalidArgument, invalidResult } from './errors.js';
-import { isText, onlyKeys, signalOf } from './values.js';
+import { isRecord, isText, record, signalOf } from './values.js';
 import type { CopilotActionHandler, CopilotCurrentAgent, CopilotModule, CopilotPromptOptions } from './types-app-services.js';
 
 const ACTION_ID_MAX = 256;
@@ -34,9 +34,7 @@ function agentOf(raw: unknown, operation: string): CopilotCurrentAgent | undefin
 /** Validates the prompt options: only `gptId`, `autoSubmit` and `signal` are accepted, and only the keys the caller set reach the host. */
 function promptOptionsOf(options: unknown, operation: string): { readonly host: Readonly<Record<string, unknown>>; readonly signal: AbortSignal | undefined } {
   if (options === undefined) return { host: Object.freeze({}), signal: undefined };
-  if (!isObject(options) || Array.isArray(options)) throw invalidArgument(operation);
-  onlyKeys(options, PROMPT_KEYS, operation);
-  const { gptId, autoSubmit, signal } = options as CopilotPromptOptions;
+  const { gptId, autoSubmit, signal } = record(options, PROMPT_KEYS, operation) as CopilotPromptOptions;
   if (gptId !== undefined && !isText(gptId, GPT_ID_MAX)) throw invalidArgument(operation);
   if (autoSubmit !== undefined && typeof autoSubmit !== 'boolean') throw invalidArgument(operation);
   const host: Record<string, unknown> = {};
@@ -98,7 +96,7 @@ export function createCopilot(host: unknown): CopilotModule {
     },
     updateContext(context: Readonly<Record<string, unknown>>, options?: unknown): Promise<void> {
       const operation = 'copilot.updateContext';
-      if (!isObject(context) || Array.isArray(context)) throw invalidArgument(operation);
+      if (!isRecord(context)) throw invalidArgument(operation);
       const signal = signalOf(options, operation);
       return callAsync<unknown>(signal, owner(), 'updateContext', context).then(() => undefined);
     },

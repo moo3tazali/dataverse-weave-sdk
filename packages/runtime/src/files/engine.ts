@@ -11,7 +11,7 @@ import { copyServerError, hasServerCode } from '../internal/server-evidence.js';
  * is outcome `unknown`: some blocks may be staged, and no cleanup is attempted because the SDK must never delete a prior file or a
  * possibly committed replacement after an ambiguous failure.
  */
-import { DataverseError, isDataverseError, type Guid } from '../index.js';
+import { DataverseError, isDataverseError, type Guid } from '../base.js';
 import type { BinaryRequest, BinaryDownloadResponse } from './types.js';
 import type { ReadResponse, WriteContext, WriteRequest } from '../internal/read-context.js';
 import { asDescriptor, type DescriptorView } from '../read/descriptor.js';
@@ -21,7 +21,7 @@ import { numberToken } from '../read/mapping.js';
 import { imageFactsOf } from '../schema/facts.js';
 import { executeWrite, guarded } from '../write/execute.js';
 import { expectStatus } from '../write/receipts.js';
-import { contextOfHandle } from '../write/record.js';
+import { contextOfHandle } from '../internal/context-key.js';
 import { BLOCK_BYTES, MAX_BINARY_BYTES, MAX_BLOCKS, blockId, blocksOf, toBase64, validMediaType, validName, validateUpload } from './source.js';
 
 const NOT_FOUND_CODE = '0x80040217';
@@ -47,7 +47,7 @@ function transferOptions(raw: unknown, kind: Feature, extra: readonly string[] =
 }
 const shared = (options: Options) => ({ ...(options.signal ? { signal: options.signal } : {}), ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }), ...(options.maxResponseBytes === undefined ? {} : { maxResponseBytes: options.maxResponseBytes }) });
 const parentRef = (t: Target) => Object.freeze({ entity: t.descriptor.header.logicalName, id: t.id as Guid<string> });
-const fieldUrl = (t: Target, suffix = '') => t.context.webApiUrl(`${t.descriptor.header.entitySetName}(${t.id})/${t.wire}${suffix}`, undefined, t.kind);
+const fieldUrl = (t: Target, suffix = '', query?: string) => t.context.webApiUrl(`${t.descriptor.header.entitySetName}(${t.id})/${t.wire}${suffix}`, query, t.kind);
 function failure(t: Target, kind: 'transport' | 'mapping', code: string, message: string, status: number | undefined, outcome: 'succeeded' | 'failed' | 'unknown' = 'succeeded'): DataverseError {
   return new DataverseError(message, { kind, feature: t.kind, code, outcome, ...(status === undefined ? {} : { status }) });
 }
@@ -114,7 +114,7 @@ export function getInfo(handle: object, options?: unknown): Promise<unknown> {
     // No full-size image is stored (documented by the platform, or known from the generated facts): describe the thumbnail with a one-byte ranged probe.
     const limit = opts.maxResponseBytes ?? t.context.maxResponseBytes;
     let probe: BinaryDownloadResponse;
-    try { probe = await t.context.sendBinary({ url: t.context.webApiUrl(`${t.descriptor.header.entitySetName}(${t.id})/${t.wire}/$value`, undefined, t.kind), headers: rangeHeader(0, 0), options: { ...shared(opts), maxResponseBytes: limit }, feature: t.kind }); }
+    try { probe = await t.context.sendBinary({ url: fieldUrl(t, '/$value'), headers: rangeHeader(0, 0), options: { ...shared(opts), maxResponseBytes: limit }, feature: t.kind }); }
     catch (error) { if (isNotFound(error)) return null; throw error; }
     try {
       const { plan, info } = interpret(t, probe, limit);
@@ -168,7 +168,7 @@ export function download(handle: object, options?: unknown): Promise<unknown> {
     if (opts.size !== undefined && opts.size !== 'thumbnail' && opts.size !== 'full') throw queryError('IMAGE_SIZE_INVALID', 'The image size must be "thumbnail" or "full".', ['size'], 'image');
     if (opts.size === 'full' && imageFacts(t).full === false) throw queryError('IMAGE_FULL_UNAVAILABLE', 'This image column is known not to store full-size images; ask for the thumbnail.', ['size'], 'image');
     const limit = opts.maxResponseBytes ?? t.context.maxResponseBytes;
-    const url = t.context.webApiUrl(`${t.descriptor.header.entitySetName}(${t.id})/${t.wire}/$value`, opts.size === 'full' ? 'size=full' : undefined, t.kind);
+    const url = fieldUrl(t, '/$value', opts.size === 'full' ? 'size=full' : undefined);
     const request = (range: Readonly<Record<string, string>>): BinaryRequest => ({ url, headers: range, options: { ...shared(opts), maxResponseBytes: limit }, feature: t.kind });
     const first = await t.context.sendBinary(request(rangeHeader(0, CHUNK - 1)));
     let plan: ReturnType<typeof interpret>;

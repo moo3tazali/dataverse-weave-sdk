@@ -4,7 +4,7 @@
  */
 import { LosslessNumber } from 'lossless-json';
 import { isPlainRecord } from '../internal/plain-record.js';
-import { decimal, int64, type Etag, type ErrorFeature, type UnscopedGuid } from '../index.js';
+import { decimal, int64, type Etag, type ErrorFeature, type UnscopedGuid } from '../base.js';
 import { isDateOnlyText, isInstantText, isWallClockText } from '../internal/temporal.js';
 import type { ExpansionCodec, RowCodec, SelectedField } from './compile.js';
 import type { FieldView } from './descriptor.js';

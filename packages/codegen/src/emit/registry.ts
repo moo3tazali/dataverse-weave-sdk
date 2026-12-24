@@ -48,13 +48,28 @@ export function emitSchema(entities: readonly EntityIr[], plan: NamePlan, operat
   return text;
 }
 
-/** client.ts: thin schema-bound factory. The schema is applied last so callers cannot override it. */
-export function emitClient(): string {
-  return `${BANNER}import { createDataverseClient, type Capability, type ClientConnectionOptions, type DataverseClient } from '${RUNTIME_PACKAGE}';
-import { schema, type Schema } from './schema.js';
+/**
+ * The client a generated factory creates. `engines` absent: the complete client. Present: a core client with exactly those engines, so a bundle carries no other.
+ * The complete form is byte-identical to the output of earlier generators.
+ */
+export function clientParts(engines: readonly string[] | undefined) {
+  if (engines === undefined) return { imports: 'createDataverseClient, type Capability, type ClientConnectionOptions, type DataverseClient', constant: '', type: 'DataverseClient<Schema, Caps>', create: 'createDataverseClient<Schema, Caps>', extra: '' };
+  const constants = engines.map((engine) => `${engine}Engine`);
+  return {
+    imports: ['createCoreClient', ...constants, 'type Capability', 'type ClientConnectionOptions', 'type CoreClient'].join(', '),
+    constant: `\nconst engines = [${constants.join(', ')}] as const;\n`,
+    type: 'CoreClient<Schema, typeof engines, Caps>', create: 'createCoreClient<Schema, typeof engines, Caps>', extra: ', engines',
+  };
+}
 
-export function createClient<const Caps extends readonly Capability[] = []>(options: ClientConnectionOptions & { readonly capabilities?: Caps }): DataverseClient<Schema, Caps> {
-  return createDataverseClient<Schema, Caps>({ ...options, schema });
+/** client.ts: thin schema-bound factory. The schema is applied last so callers cannot override it. */
+export function emitClient(engines?: readonly string[]): string {
+  const client = clientParts(engines);
+  return `${BANNER}import { ${client.imports} } from '${RUNTIME_PACKAGE}';
+import { schema, type Schema } from './schema.js';
+${client.constant}
+export function createClient<const Caps extends readonly Capability[] = []>(options: ClientConnectionOptions & { readonly capabilities?: Caps }): ${client.type} {
+  return ${client.create}({ ...options, schema${client.extra} });
 }
 `;
 }
@@ -63,13 +78,14 @@ export function createClient<const Caps extends readonly Capability[] = []>(opti
  * server.ts: the server entry. Its `createClient` shadows the star re-export of index.ts. Explicit `url` and `auth` always win; otherwise the connection is read from the one named
  * variable at call time (see `resolveServerConnection` in dataverse-weave/node). Only the variable name is written here, never a value.
  */
-export function emitServer(variable: string): string {
-  return `${BANNER}import { createDataverseClient, type Capability, type ClientConnectionOptions, type DataverseClient } from '${RUNTIME_PACKAGE}';
+export function emitServer(variable: string, engines?: readonly string[]): string {
+  const client = clientParts(engines);
+  return `${BANNER}import { ${client.imports} } from '${RUNTIME_PACKAGE}';
 import { resolveServerConnection } from '${RUNTIME_PACKAGE}/node';
 import { schema, type Schema } from './schema.js';
 
 export * from './index.js';
-
+${client.constant}
 type ServerClientOptions = Omit<ClientConnectionOptions, 'url' | 'auth'> & (
   | { readonly url: string; readonly auth: NonNullable<ClientConnectionOptions['auth']> }
   | { readonly url?: undefined; readonly auth?: undefined });
@@ -78,8 +94,8 @@ type ServerClientOptions = Omit<ClientConnectionOptions, 'url' | 'auth'> & (
  * Server-only client factory. Pass \`url\` and \`auth\` together to use them exactly as given (the environment is never read), or pass neither to read the
  * connection string from the environment variable \`${variable}\` when this function is called. Giving only one of them is a type error and a configuration error.
  */
-export function createClient<const Caps extends readonly Capability[] = []>(options?: ServerClientOptions & { readonly capabilities?: Caps }): DataverseClient<Schema, Caps> {
-  return createDataverseClient<Schema, Caps>({ ...resolveServerConnection(options, ${stringLiteral(variable)}), schema });
+export function createClient<const Caps extends readonly Capability[] = []>(options?: ServerClientOptions & { readonly capabilities?: Caps }): ${client.type} {
+  return ${client.create}({ ...resolveServerConnection(options, ${stringLiteral(variable)}), schema${client.extra} });
 }
 `;
 }

@@ -19,6 +19,7 @@
     "For local Vite development, keep DATAVERSE_CONNECTION and token acquisition in the Node-only loopback proxy. Never put credentials in VITE_* variables.",
     "For model-driven form scripts, use ./dataverse.generated/xrm.js and the documented dataverse-weave/xrm host entry points.",
     "Run npx dvwe init and npx dvwe generate. Use npx dvwe generate --offline with the committed schema snapshot. Regenerate generated code instead of editing it.",
+    "For a single-file bundle such as a form script or HTML web resource, generate a feature scope with \"scopes\" in the config and import ./dataverse.generated/scopes/<name>/index.js. Do not mix a scope with the main folder.",
     "Use generated entity descriptors with client.entity(Account) and generated operations through client.operations. Follow the installation, host, and API guides for supported entry points.",
     "Treat getServerErrorDetails as explicit untrusted, potentially sensitive server evidence; apply an application disclosure policy and reconcile unknown write outcomes."
   ]

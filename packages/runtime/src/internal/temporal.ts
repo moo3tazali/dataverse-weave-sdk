@@ -1,4 +1,4 @@
-import type { DateOnlyString, InstantString, WallClockString } from '../index.js';
+import type { DateOnlyString, InstantString, WallClockString } from '../base.js';
 
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const TIME = /^(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,7})?$/;

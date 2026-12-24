@@ -5,12 +5,12 @@
  */
 import type { WriteContext, WriteRequest } from '../internal/read-context.js';
 import { asDescriptor, fieldByWire, registryOf, type DescriptorView, type RelationshipView } from '../read/descriptor.js';
-import { getAt, planFrom, runPlan } from '../read/entity.js';
+import { getAt, planFrom, runPlan } from '../read/run.js';
 import { queryError } from '../read/errors.js';
 import { parseOptions } from '../write/conditions.js';
 import { executeWrite, guarded } from '../write/execute.js';
 import { expectStatus } from '../write/receipts.js';
-import { contextOfHandle } from '../write/record.js';
+import { contextOfHandle } from '../internal/context-key.js';
 import { refRequest, relationshipReceipt, targetIdOf } from './wire.js';
 
 type Kind = 'set' | 'associated' | 'disassociated';

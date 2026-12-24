@@ -13,7 +13,7 @@ import { copyServerError, hasServerCode } from '../internal/server-evidence.js';
  * The outer HTTP status is never proof of an inner operation.
  */
 import { httpError } from '../internal/failures.js';
-import { DataverseError, isDataverseError } from '../index.js';
+import { DataverseError, isDataverseError } from '../base.js';
 import { parseExactJson } from '../internal/exact-json.js';
 import type { ReadResponse } from '../internal/read-context.js';
 import type { SensitiveParts } from '../internal/batch-sensitive.js';

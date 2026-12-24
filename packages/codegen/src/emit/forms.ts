@@ -46,13 +46,24 @@ export function emitForm(form: FormIr, names: FormNames, entities: ReadonlyMap<s
 }
 
 /** xrm.ts: the thin schema-bound host factory. The schema is applied last so a caller cannot override it; the host, Fetch and origin stay explicit. */
-export function emitXrmFactory(): string {
-  return `${BANNER}import type { Capability } from '${RUNTIME_PACKAGE}';
+export function emitXrmFactory(engines?: readonly string[]): string {
+  if (engines === undefined) return `${BANNER}import type { Capability } from '${RUNTIME_PACKAGE}';
 import { createXrmContext as createContext, type XrmContext, type XrmContextOptions } from '${RUNTIME_PACKAGE}/xrm';
 import { schema, type Schema } from './schema.js';
 
 export function createXrmContext<const Caps extends readonly Capability[] = []>(options: Omit<XrmContextOptions<Schema, Caps>, 'schema'>): XrmContext<Schema, Caps> {
   return createContext<Schema, Caps>({ ...options, schema });
+}
+`;
+  const constants = engines.map((engine) => `${engine}Engine`);
+  return `${BANNER}import { ${[...constants, 'type Capability'].join(', ')} } from '${RUNTIME_PACKAGE}';
+import { createCoreXrmContext, type CoreXrmContext, type XrmContextOptions } from '${RUNTIME_PACKAGE}/xrm';
+import { schema, type Schema } from './schema.js';
+
+const engines = [${constants.join(', ')}] as const;
+
+export function createXrmContext<const Caps extends readonly Capability[] = []>(options: Omit<XrmContextOptions<Schema, Caps>, 'schema'>): CoreXrmContext<Schema, typeof engines, Caps> {
+  return createCoreXrmContext<Schema, typeof engines, Caps>({ ...options, schema, engines });
 }
 `;
 }

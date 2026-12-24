@@ -1,8 +1,9 @@
 {
   "name": "dataverse-weave",
-  "version": "0.1.0-beta.5",
+  "version": "0.1.0-beta.6",
   "type": "module",
   "sideEffects": [
+    "./dist/index.js",
     "./dist/node-browser.js"
   ],
   "files": [

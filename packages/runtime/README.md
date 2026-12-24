@@ -5,7 +5,7 @@ A typed, tree-shakeable client for the Microsoft Dataverse Web API. It covers re
 email, and a typed layer over the Power Apps model-driven form client API ("XRM"). Exact numbers (`decimal`, `money`, `int64`) and every kind of date stay
 exact, and a write whose outcome is unknown is reported as unknown instead of being retried blindly.
 
-**Public Beta:** `dataverse-weave@0.1.0-beta.5` is available under the npm dist-tag `next`. Automated live Dataverse Web API & custom-operations suites and `34/34` automated read-only model-driven XRM browser cases have been validated against a non-production Dataverse environment, alongside local Windows offline certification. Five manual XRM cases (`XRM-003`, `XRM-004`, `XRM-023`, `XRM-024`, `XRM-034`) and live Mobile Offline host end-to-end validation remain `NOT_RUN` (deferred for the current prerelease scope), `331/453` XRM catalog members carry the contract-test-only flag (`H` / `r`) outside the `34` live browser cases.
+**Public Beta:** `dataverse-weave@0.1.0-beta.6` is available under the npm dist-tag `next`. Automated live Dataverse Web API & custom-operations suites and `34/34` automated read-only model-driven XRM browser cases have been validated against a non-production Dataverse environment, alongside local Windows offline certification. Five manual XRM cases (`XRM-003`, `XRM-004`, `XRM-023`, `XRM-024`, `XRM-034`) and live Mobile Offline host end-to-end validation remain `NOT_RUN` (deferred for the current prerelease scope), `331/453` XRM catalog members carry the contract-test-only flag (`H` / `r`) outside the `34` live browser cases.
 
 ## Install
 
@@ -49,6 +49,11 @@ export async function listActiveAccounts(client: AppClient) {
   return page.hasNext ? await page.next() : undefined;
 }
 ```
+
+## Small bundles
+
+Engines such as Search, SQL and batch load on first use when your bundler splits code. For a single file, such as a form script or an HTML web resource, generate a
+scope with only the tables, columns and engines of that feature, or call `createCoreClient`. See `docs/guides/feature-scopes.md` in the repository.
 
 ## Entry points
 

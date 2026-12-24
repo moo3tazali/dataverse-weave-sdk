@@ -3,12 +3,21 @@
 All notable changes are recorded here by [Changesets](https://github.com/changesets/changesets) when a version is prepared. Entries group additions, fixes,
 deprecations, breaking changes and migration actions. The versioning and deprecation policy is in `docs/project/versioning-and-deprecation.md` of the source repository.
 
-## 0.1.0-beta.5
+## 0.1.0-beta.6
 
 Public Beta maintenance release under the npm dist-tag `next`. Pre-1.0 releases may make breaking changes in a minor version and
 will carry explicit migration notes.
 
-### Changes since `0.1.0-beta.4`
+### Changes since `0.1.0-beta.5`
+
+- Added `createCoreClient`: a client with reads, writes, `raw`, `withCaller` and only the engines you list (`searchEngine`, `sqlEngine`, `viewsEngine`, `fetchXmlEngine`, `operationsEngine`, `activitiesEngine`). `createDataverseClient` still has all of them. `createBatch`, `createOperations`, `createFetchXmlClient` and `createMobileOffline` accept both.
+- Added `createCoreXrmContext` to `dataverse-weave/xrm`: `createXrmContext` with a core client and the same `engines` list.
+- Added independent host functions to `dataverse-weave/xrm`: `currentUserId`, `currentUser`, `organization`, `environment`, `loading`, `openUrl`, `navigation`, `app`, `utility`, `device`, `encoding` and `copilot`. They take the host and need no context and no data client.
+- Fixed single-file builds. A Vite IIFE build failed for every import that did not use the complete client, for example `guid`, `createSchema` or `dataverse-weave/batch`, because the bundler split the output.
+- `record.calculateRollup` no longer brings the operation engine into a bundle.
+- A table that is in a schema only as a lookup target (from a codegen scope) has no handle: the compiler says so, and `client.entity` fails with `ENTITY_UNKNOWN`.
+
+### Changes in `0.1.0-beta.5`
 
 - Added caller-assigned identifiers: `create(input, { id })` on entity handles, `tx.create` and `plan.create` in batches, and `client.activities.email.create(input, { id })`. The value is validated before sending (`ADDRESS_INVALID`) and the response must name the same record (`MUTATION_IDENTITY_INVALID`, outcome `succeeded`). Creates are still never replayed unless you opt in.
 - Added `getDuplicateKind(error)` and the type `DuplicateKind`. It tells a duplicate primary id (`'record'`) and a duplicate alternate key (`'alternate-key'`) from a stale ETag, for thrown errors and for the `error` of a batch operation. Existing kinds and codes are unchanged.

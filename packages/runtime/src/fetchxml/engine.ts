@@ -13,7 +13,7 @@ import { rejectLoneSurrogate } from '../read/query-text.js';
 import { validateExecutionOptions } from '../read/execution.js';
 import { isPlainRecord, toPlainData } from '../read/mapping.js';
 import type { ExecutionOptions } from '../read/types.js';
-import type { CountResult } from '../index.js';
+import type { CountResult } from '../base.js';
 import type { ReadContext } from '../internal/read-context.js';
 import { COOKIE_ANNOTATION, parsePagingCookie } from './paging-cookie.js';
 import { FETCH_XML_LIMITS, analyzeFetchXml, editRoot, type FetchXmlShape, type RootEdits } from './root-editor.js';

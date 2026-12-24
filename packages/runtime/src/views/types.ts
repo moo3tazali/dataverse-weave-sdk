@@ -3,7 +3,7 @@
  * definitions. Generated static view descriptors are not part of P3: doc 41 defers view selection to a future decision,
  * so every execution needs a caller decoder and there is no generated-descriptor drift check.
  */
-import type { Guid } from '../index.js';
+import type { Guid } from '../base.js';
 import type { EntityDescriptorIn, ExecutionOptions, Page } from '../read/types.js';
 
 /**

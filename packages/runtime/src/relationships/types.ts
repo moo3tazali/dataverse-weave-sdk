@@ -4,7 +4,7 @@
  * comes from the generated relationship descriptor, never from the caller; no method that is invalid for the cardinality exists.
  * Type-level only: importing these adds nothing to a bundle.
  */
-import type { EntityRef, Guid, NoDuplicateDetectionOptions } from '../index.js';
+import type { EntityRef, Guid, NoDuplicateDetectionOptions } from '../base.js';
 import type { DefaultShape, DescriptorOf, NameOf, PlainReadOptions, QueryBuilder, RecordQueryBuilder, RowOf, ExecutionOptions, Page, TargetDescriptorOfRelationship } from '../read/types.js';
 import type { FieldsOf, RelationshipDescriptor } from '../schema/types.js';
 import type { MutationOptions } from '../write/types.js';

@@ -1,5 +1,5 @@
-import type { AuthProvider, BearerAuthProvider, ClientConnectionOptions, DataverseError, TokenInvalidationContext, TokenRequestContext } from './index.js';
-import { DataverseError as WeaveError } from './index.js';
+import type { AuthProvider, BearerAuthProvider, ClientConnectionOptions, DataverseError, TokenInvalidationContext, TokenRequestContext } from './base.js';
+import { DataverseError as WeaveError } from './base.js';
 import { exactNumberText, parseExactJson } from './internal/exact-json.js';
 import { readBoundedText } from './internal/bounded-response.js';
 import { registerAuthDiagnosticSource, type AuthDiagnosticSink } from './internal/auth-diagnostics.js';

@@ -5,7 +5,7 @@ import { copyServerError } from '../internal/server-evidence.js';
  * `batch` error that carries the best partial evidence. Nothing is replayed (an atomic or mixed batch is never retried, and a lost
  * response stays `unknown`). Configuration and preflight failures happen before anything is sent.
  */
-import { DataverseError, isDataverseError } from '../index.js';
+import { DataverseError, isDataverseError } from '../base.js';
 import { MimeText } from '../internal/json-body.js';
 import type { OuterResult, WriteContext } from '../internal/read-context.js';
 import { validateExecutionOptions } from '../read/execution.js';

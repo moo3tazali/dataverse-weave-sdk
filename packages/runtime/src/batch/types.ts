@@ -2,12 +2,12 @@
  * Public batch types (planning/11, 36 sections 10 and 27). Type-level only. They live apart from the root declaration graph: only
  * `dataverse-weave/batch` consumers instantiate them, so an ordinary entity handle never carries the batch type graph.
  */
-import type { ErrorKind, Guid } from '../index.js';
+import type { ErrorKind, Guid } from '../base.js';
 import type { DefaultShape, DescriptorOf, EntitiesOf, NameOf, ExecutionOptions, RegisteredDescriptor } from '../read/types.js';
 import type { RelationshipReceipt } from '../relationships/types.js';
 import type { CreateInput, FieldsOf, RelationshipDescriptor, UpdateInput, WritableLookupTargets, AnyEntityDescriptorShape } from '../schema/types.js';
 import type { CreateId, CreateReceipt, DeleteReceipt, ExactKeys, ReturnProjection, UpdateReceipt } from '../write/types.js';
-import type { DuplicateDetectionOptions, NoDuplicateDetectionOptions, Etag } from '../index.js';
+import type { DuplicateDetectionOptions, NoDuplicateDetectionOptions, Etag } from '../base.js';
 
 /* ---------- report ---------- */
 /**

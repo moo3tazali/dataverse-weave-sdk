@@ -1,5 +1,5 @@
 /** Public FetchXML types (planning/36 section 8.4). Type-level only: importing them adds nothing to a bundle. */
-import type { CountResult } from '../index.js';
+import type { CountResult } from '../base.js';
 import type { EntityDescriptorIn, ExecutionOptions } from '../read/types.js';
 import type { FetchResultDecoder } from './result-descriptor.js';
 
